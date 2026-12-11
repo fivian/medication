@@ -102,19 +102,19 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; }
   display: grid;
   grid-template-columns: 1fr;
   align-items: end;
-  gap: 10px;
+  gap: 4px;
   min-height: 112px;
   padding: 14px 12px 14px 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
 }
-.medication-row h3 { margin: 0 0 5px; font-size: 19px; }
+.medication-row h3 { margin: 0 0 3px; font-size: 19px; }
 .medication-edit-button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.medication-details { margin: 0 0 6px; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
+.medication-details { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken strong { color: var(--ink); }
-.medication-footer { display: grid; grid-template-columns: minmax(0, 1fr) 112px; align-items: end; gap: 12px; }
+.medication-footer { display: grid; margin-top: 0; grid-template-columns: minmax(0, 1fr) 112px; align-items: end; gap: 12px; }
 .medication-footer .record-button { justify-self: end; }
 .dose-count { margin: 4px 0 0; color: var(--green); font-family: Arial, sans-serif; font-size: 12px; }
 .schedule-label { margin: 3px 0 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 12px; }
