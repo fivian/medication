@@ -56,15 +56,12 @@ const elements = {
   accountDialog: document.querySelector('#account-dialog'),
   accountForm: document.querySelector('#account-form'),
   accountEmail: document.querySelector('#account-email'),
-  accountUsername: document.querySelector('#account-username'),
-  accountUsernameField: document.querySelector('#account-username-field'),
   accountPassword: document.querySelector('#account-password'),
   accountStatus: document.querySelector('#account-status'),
   accountTitle: document.querySelector('#account-title'),
   signOut: document.querySelector('#sign-out'),
   signInSubmit: document.querySelector('#sign-in-submit'),
   createAccount: document.querySelector('#create-account'),
-  saveUsername: document.querySelector('#save-username'),
   rememberEmail: document.querySelector('#remember-email')
 };
 
@@ -569,8 +566,6 @@ document.querySelector('#account-menu').addEventListener('click', () => {
   elements.signOut.hidden = !currentUser;
   elements.signInSubmit.hidden = Boolean(currentUser);
   elements.createAccount.hidden = Boolean(currentUser);
-  elements.accountUsernameField.hidden = !currentUser;
-  elements.saveUsername.hidden = !currentUser;
   if (!currentUser) window.setTimeout(() => elements.accountEmail.focus(), 0);
 });
 
@@ -579,39 +574,33 @@ document.querySelector('#medication-dialog [aria-label="Close"]').addEventListen
 document.querySelector('#dose-dialog [aria-label="Close"]').addEventListener('click', () => elements.doseDialog.close());
 
 elements.createAccount.addEventListener('click', async () => {
-  elements.accountUsernameField.hidden = false;
   const email = elements.accountEmail.value.trim();
-  const username = normalizeMedicationText(elements.accountUsername.value).replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
-  if (!username || username.length < 3) {
-    elements.accountStatus.textContent = 'Choose a username with at least 3 letters or numbers.';
-    elements.accountUsername.focus();
-    return;
-  }
   if (!email.includes('@')) {
     elements.accountStatus.textContent = 'Enter your email address to create an account.';
     elements.accountEmail.focus();
     return;
   }
+
+  const username = email.split('@')[0].replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
   elements.accountStatus.textContent = 'Creating account...';
   const { data: authData, error } = await supabaseClient.auth.signUp({
     email,
     password: elements.accountPassword.value,
-    options: { data: { username: username.toLowerCase() } }
+    options: { data: { username } }
   });
   if (error) {
     elements.accountStatus.textContent = error.message;
     return;
   }
-  if (elements.rememberEmail.checked) {
-    localStorage.setItem(REMEMBER_EMAIL_KEY, email);
-  } else {
-    localStorage.removeItem(REMEMBER_EMAIL_KEY);
-  }
+
+  if (elements.rememberEmail.checked) localStorage.setItem(REMEMBER_EMAIL_KEY, email);
+  else localStorage.removeItem(REMEMBER_EMAIL_KEY);
+
   if (authData.session) {
     await supabaseClient.rpc('set_profile_username', { p_username: username });
     elements.accountStatus.textContent = 'Account created. Your medication data will now sync.';
   } else {
-    elements.accountStatus.textContent = 'Check your email to confirm your account, then sign in and set your username.';
+    elements.accountStatus.textContent = 'Check your email to confirm your account.';
   }
 });
 
@@ -620,14 +609,18 @@ elements.accountForm.addEventListener('submit', async event => {
   elements.accountStatus.textContent = 'Signing in...';
   const identifier = elements.accountEmail.value.trim();
   let email = identifier;
+
   if (!identifier.includes('@')) {
-    const { data: resolvedEmail, error: resolutionError } = await supabaseClient.rpc('resolve_login_identifier', { p_identifier: identifier });
+    const { data: resolvedEmail, error: resolutionError } = await supabaseClient.rpc('resolve_login_identifier', {
+      p_identifier: identifier
+    });
     if (resolutionError || !resolvedEmail) {
       elements.accountStatus.textContent = 'Username not found.';
       return;
     }
     email = resolvedEmail;
   }
+
   const { error } = await supabaseClient.auth.signInWithPassword({
     email,
     password: elements.accountPassword.value
@@ -641,38 +634,15 @@ elements.accountForm.addEventListener('submit', async event => {
   }
 });
 
-elements.accountUsername.addEventListener('input', () => {
-  const start = elements.accountUsername.selectionStart;
-  elements.accountUsername.value = elements.accountUsername.value.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-  if (start !== null) elements.accountUsername.setSelectionRange(start, start);
-});
-
 elements.signOut.addEventListener('click', async () => {
   await supabaseClient.auth.signOut();
   elements.accountDialog.close();
-});
-
-elements.saveUsername.addEventListener('click', async () => {
-  const username = normalizeMedicationText(elements.accountUsername.value).replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
-  if (username.length < 3) {
-    elements.accountStatus.textContent = 'Username must contain at least 3 letters or numbers.';
-    return;
-  }
-  const { data, error } = await supabaseClient.rpc('set_profile_username', { p_username: username });
-  if (error) {
-    elements.accountStatus.textContent = error.message;
-  } else {
-    elements.accountUsername.value = data;
-    elements.accountStatus.textContent = 'Username saved.';
-  }
 });
 
 supabaseClient.auth.onAuthStateChange(async (_event, session) => {
   currentUser = session?.user || null;
   document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
   if (currentUser) {
-    const { data: profile } = await supabaseClient.from('profiles').select('username').eq('id', currentUser.id).maybeSingle();
-    elements.accountUsername.value = profile?.username || '';
     await loadCloudData();
     elements.accountDialog.close();
     if (!realtimeChannel) {
@@ -687,14 +657,10 @@ supabaseClient.auth.onAuthStateChange(async (_event, session) => {
   }
 });
 
-supabaseClient.auth.getSession().then(async ({ data }) => {
+supabaseClient.auth.getSession().then(({ data }) => {
   currentUser = data.session?.user || null;
   document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
-  if (currentUser) {
-    const { data: profile } = await supabaseClient.from('profiles').select('username').eq('id', currentUser.id).maybeSingle();
-    elements.accountUsername.value = profile?.username || '';
-    loadCloudData();
-  }
+  if (currentUser) loadCloudData();
 });
 
 render();

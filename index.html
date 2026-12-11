@@ -130,9 +130,6 @@
       <label>Email or username
         <input id="account-email" type="text" autocomplete="username" required>
       </label>
-      <label id="account-username-field" hidden>Username
-        <input id="account-username" type="text" minlength="3" maxlength="30" pattern="[A-Za-z0-9_-]+" autocomplete="username">
-      </label>
       <label>Password
         <input id="account-password" type="password" autocomplete="current-password" minlength="6" required>
       </label>
@@ -143,7 +140,6 @@
       <p id="account-status" class="account-status" role="status"></p>
       <div class="dialog-actions">
         <button class="danger-button" id="sign-out" type="button" hidden>Sign out</button>
-        <button class="text-button" id="save-username" type="button" hidden>Save username</button>
         <button class="text-button" id="create-account" type="button">Create account</button>
         <button class="primary-button" id="sign-in-submit" type="submit">Sign in</button>
       </div>
