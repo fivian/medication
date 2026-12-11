@@ -414,6 +414,19 @@ document.querySelector('#sync-now').addEventListener('click', async () => {
   await syncNow();
 });
 
+document.querySelector('#reset-data').addEventListener('click', async () => {
+  if (!confirm('Delete all medications and dose history from this device and the cloud? This cannot be undone.')) return;
+  if (currentUser) {
+    await supabaseClient.from('doses').delete().eq('user_id', currentUser.id);
+    await supabaseClient.from('medications').delete().eq('user_id', currentUser.id);
+  }
+  data = { medications: [], doses: [] };
+  saveDataLocally();
+  elements.menu.hidden = true;
+  elements.menuButton.setAttribute('aria-expanded', 'false');
+  render();
+});
+
 document.querySelector('#backup').addEventListener('click', () => {
   elements.menu.hidden = true;
   downloadFile(JSON.stringify(data, null, 2), `medication-backup-${localDateKey(new Date())}.json`, 'application/json');
