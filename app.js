@@ -296,7 +296,7 @@ function render() {
             ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
           </div>
           <button class="record-button${recorded ? ' recorded' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}">
-            ${recorded ? 'Administer again' : 'Administer'}
+            Administer
           </button>
         </article>`;
       }).join('')
