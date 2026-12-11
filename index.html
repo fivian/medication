@@ -83,6 +83,16 @@
           <input id="medication-quantity" name="quantity" type="text" maxlength="40" placeholder="e.g. 1 tablet">
         </label>
       </div>
+      <label>Schedule
+        <select id="medication-schedule">
+          <option value="as-needed">As needed / flexible</option>
+          <option value="morning-evening">Morning and evening</option>
+          <option value="interval">Every few hours</option>
+        </select>
+      </label>
+      <label id="interval-field" hidden>Repeat interval (hours)
+        <input id="medication-interval" type="number" min="1" max="24" step="1" value="4">
+      </label>
       <div class="dialog-actions">
         <button class="danger-button" id="delete-medication" type="button" hidden>Delete</button>
         <button class="primary-button" id="save-medication" type="submit">Save</button>

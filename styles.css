@@ -114,6 +114,8 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; }
 .medication-details { margin: 0 0 6px; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken strong { color: var(--ink); }
+.dose-count { margin: 4px 0 0; color: var(--green); font-family: Arial, sans-serif; font-size: 12px; }
+.schedule-label { margin: 3px 0 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 12px; }
 .record-button {
   min-width: 82px;
   min-height: 44px;
@@ -190,6 +192,7 @@ dialog .remember-label input { width: 18px; height: 18px; margin: 0; }
 .dialog-heading h2 { margin: 0; font-size: 21px; }
 dialog form > label, .dose-medication-name { display: block; margin-top: 16px; }
 dialog label { color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
+dialog select { display: block; width: 100%; height: 46px; margin-top: 7px; border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; background: white; color: var(--ink); }
 dialog input {
   display: block;
   width: 100%;

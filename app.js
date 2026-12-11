@@ -39,6 +39,8 @@ const elements = {
   medicationName: document.querySelector('#medication-name'),
   medicationStrength: document.querySelector('#medication-strength'),
   medicationQuantity: document.querySelector('#medication-quantity'),
+  medicationSchedule: document.querySelector('#medication-schedule'),
+  medicationInterval: document.querySelector('#medication-interval'),
   medicationDialogTitle: document.querySelector('#medication-dialog-title'),
   deleteMedication: document.querySelector('#delete-medication'),
   doseDialog: document.querySelector('#dose-dialog'),
@@ -96,6 +98,8 @@ async function syncCloudData() {
     name: normalizeMedicationText(medication.name),
     strength: normalizeMedicationText(medication.strength),
     quantity: normalizeMedicationText(medication.quantity),
+    schedule: medication.schedule || 'as-needed',
+    interval_hours: Number(medication.intervalHours) || null,
     updated_at: new Date().toISOString()
   }));
   const doses = data.doses.map(dose => ({
@@ -217,6 +221,41 @@ function medicationName(id) {
   return data.medications.find(medication => medication.id === id)?.name || 'Unknown medication';
 }
 
+function latestDose(medicationId) {
+  return data.doses
+    .filter(dose => dose.medicationId === medicationId)
+    .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))[0] || null;
+}
+
+function scheduleStatus(medication) {
+  const latest = latestDose(medication.id);
+  if (!latest) return 'Not recorded';
+  if (medication.schedule === 'interval' && medication.intervalHours) {
+    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
+    const intervalMinutes = Number(medication.intervalHours) * 60;
+    const remainingMinutes = Math.max(0, intervalMinutes - elapsedMinutes);
+    if (remainingMinutes === 0) return `Due now · ${elapsedSinceDose(medication.id)}`;
+    if (remainingMinutes < 60) return `Due in ${remainingMinutes} min · ${elapsedSinceDose(medication.id)}`;
+    const remainingHours = Math.floor(remainingMinutes / 60);
+    const remainingRemainder = remainingMinutes % 60;
+    return `Due in ${remainingHours} hr${remainingRemainder ? ` ${remainingRemainder} min` : ''} · ${elapsedSinceDose(medication.id)}`;
+  }
+  return elapsedSinceDose(medication.id);
+}
+
+function elapsedSinceDose(medicationId) {
+  const latest = latestDose(medicationId);
+  if (!latest) return 'Not recorded';
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
+  if (elapsedMinutes < 1) return 'Just now';
+  if (elapsedMinutes < 60) return `${elapsedMinutes} min ago`;
+  const hours = Math.floor(elapsedMinutes / 60);
+  const minutes = elapsedMinutes % 60;
+  if (hours < 24) return minutes ? `${hours} hr ${minutes} min ago` : `${hours} hr ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
 function lastTakenText(medicationId) {
   const doses = data.doses
     .filter(dose => dose.medicationId === medicationId)
@@ -243,18 +282,21 @@ function render() {
     ? data.medications.map(medication => {
         const recorded = dosesForDate(dateKey).some(dose => dose.medicationId === medication.id);
         const details = [medication.strength, medication.quantity].filter(Boolean).join(' · ');
+        const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
         const lastTaken = dateKey === todayKey
-          ? lastTakenText(medication.id)
-          : dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id).at(-1)?.time || lastTakenText(medication.id);
+          ? scheduleStatus(medication)
+          : medicationDoses.at(-1)?.time || lastTakenText(medication.id);
 
         return `<article class="medication-row">
           <div>
             <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
             ${details ? `<p class="medication-details">${escapeHtml(details)}</p>` : ''}
-            <p class="last-taken">Last taken: <strong>${escapeHtml(lastTaken)}</strong></p>
+            <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
+            ${medication.schedule && medication.schedule !== 'as-needed' ? `<p class="schedule-label">${medication.schedule === 'morning-evening' ? 'Morning and evening' : `Every ${medication.intervalHours || 4} hours`}</p>` : ''}
+            ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
           </div>
           <button class="record-button${recorded ? ' recorded' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}">
-            ${recorded ? 'Recorded' : 'Taken'}
+            ${recorded ? 'Administer again' : 'Administer'}
           </button>
         </article>`;
       }).join('')
@@ -280,6 +322,9 @@ function openMedicationDialog(medicationId = '') {
   elements.medicationName.value = medication?.name || '';
   elements.medicationStrength.value = medication?.strength || '';
   elements.medicationQuantity.value = medication?.quantity || '';
+  elements.medicationSchedule.value = medication?.schedule || 'as-needed';
+  elements.medicationInterval.value = medication?.intervalHours || 4;
+  document.querySelector('#interval-field').hidden = elements.medicationSchedule.value !== 'interval';
   elements.medicationDialogTitle.textContent = medication ? 'Edit medication' : 'Add medication';
   elements.deleteMedication.hidden = !medication;
   elements.medicationDialog.showModal();
@@ -300,6 +345,10 @@ function openDoseDialog(medicationId, doseId = '') {
 
 document.querySelector('#add-medication').addEventListener('click', () => openMedicationDialog());
 
+elements.medicationSchedule.addEventListener('change', () => {
+  document.querySelector('#interval-field').hidden = elements.medicationSchedule.value !== 'interval';
+});
+
 [elements.medicationName, elements.medicationStrength, elements.medicationQuantity].forEach(input => {
   input.addEventListener('blur', () => {
     input.value = normalizeMedicationText(input.value);
@@ -314,7 +363,9 @@ elements.medicationForm.addEventListener('submit', event => {
     id: id || crypto.randomUUID(),
     name: normalizeMedicationText(elements.medicationName.value),
     strength: normalizeMedicationText(elements.medicationStrength.value),
-    quantity: normalizeMedicationText(elements.medicationQuantity.value)
+    quantity: normalizeMedicationText(elements.medicationQuantity.value),
+    schedule: elements.medicationSchedule.value,
+    intervalHours: elements.medicationSchedule.value === 'interval' ? Number(elements.medicationInterval.value) : null
   };
   if (!medication.name) return;
 
@@ -473,7 +524,9 @@ elements.restoreFile.addEventListener('change', async () => {
         id: medication.id,
         name: normalizeMedicationText(medication.name),
         strength: normalizeMedicationText(medication.strength),
-        quantity: normalizeMedicationText(medication.quantity)
+        quantity: normalizeMedicationText(medication.quantity),
+        schedule: medication.schedule || 'as-needed',
+        intervalHours: medication.intervalHours || null
       })),
       doses: restored.doses
     };
