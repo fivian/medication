@@ -129,13 +129,8 @@ async function syncCloudData() {
     if (error) console.warn('Could not sync doses.', error);
   }
 
-  const medicationIds = new Set(medications.map(medication => medication.id));
-  const doseIds = new Set(doses.map(dose => dose.id));
-  const staleMedicationIds = (cloudMedications || []).map(row => row.id).filter(id => !medicationIds.has(id));
-  const staleDoseIds = (cloudDoses || []).map(row => row.id).filter(id => !doseIds.has(id));
-
-  if (staleDoseIds.length) await supabaseClient.from('doses').delete().in('id', staleDoseIds);
-  if (staleMedicationIds.length) await supabaseClient.from('medications').delete().in('id', staleMedicationIds);
+  // Deletion is handled only by explicit medication/dose actions and Reset all data.
+  // Sync never deletes cloud rows merely because another device has not seen them yet.
 }
 
 async function syncNow() {
@@ -162,20 +157,33 @@ async function loadCloudData() {
   }
 
   if ((medications || []).length || (doses || []).length) {
-    data = {
-      medications: medications.map(medication => ({
+    const mergedMedications = new Map(data.medications.map(medication => [medication.id, medication]));
+    for (const medication of medications || []) {
+      mergedMedications.set(medication.id, {
         id: medication.id,
         name: normalizeMedicationText(medication.name),
         strength: normalizeMedicationText(medication.strength),
-        quantity: normalizeMedicationText(medication.quantity)
-      })),
-      doses: doses.map(dose => ({
+        quantity: normalizeMedicationText(medication.quantity),
+        schedule: medication.schedule || 'as-needed',
+        intervalHours: medication.interval_hours || null
+      });
+    }
+
+    const mergedDoses = new Map(data.doses.map(dose => [dose.id, dose]));
+    for (const dose of doses || []) {
+      mergedDoses.set(dose.id, {
         id: dose.id,
         medicationId: dose.medication_id,
         date: dose.dose_date,
         time: dose.dose_time
-      }))
+      });
+    }
+
+    data = {
+      medications: Array.from(mergedMedications.values()),
+      doses: Array.from(mergedDoses.values())
     };
+    await syncCloudData();
   } else {
     await syncCloudData();
   }
