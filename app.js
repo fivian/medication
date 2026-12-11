@@ -116,6 +116,16 @@ async function syncCloudData() {
   if (staleMedicationIds.length) await supabaseClient.from('medications').delete().in('id', staleMedicationIds);
 }
 
+async function syncNow() {
+  if (!currentUser) {
+    elements.accountDialog.showModal();
+    elements.accountStatus.textContent = 'Sign in before syncing.';
+    return;
+  }
+  await syncCloudData();
+  await loadCloudData();
+}
+
 async function loadCloudData() {
   if (!currentUser) return;
 
@@ -396,6 +406,12 @@ document.querySelector('#export-csv').addEventListener('click', () => {
   });
   const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
   downloadFile(csv, `medication-record-${localDateKey(new Date())}.csv`, 'text/csv;charset=utf-8');
+});
+
+document.querySelector('#sync-now').addEventListener('click', async () => {
+  elements.menu.hidden = true;
+  elements.menuButton.setAttribute('aria-expanded', 'false');
+  await syncNow();
 });
 
 document.querySelector('#backup').addEventListener('click', () => {
