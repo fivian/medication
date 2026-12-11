@@ -578,7 +578,6 @@ document.querySelector('#password-toggle').addEventListener('click', event => {
   event.currentTarget.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
   event.currentTarget.setAttribute('title', showPassword ? 'Hide password' : 'Show password');
   event.currentTarget.setAttribute('aria-pressed', String(showPassword));
-  event.currentTarget.textContent = showPassword ? '◎' : '◉';
 });
 document.querySelector('#medication-dialog [aria-label="Close"]').addEventListener('click', () => elements.medicationDialog.close());
 document.querySelector('#dose-dialog [aria-label="Close"]').addEventListener('click', () => elements.doseDialog.close());
