@@ -581,7 +581,7 @@ document.querySelector('#dose-dialog [aria-label="Close"]').addEventListener('cl
 elements.createAccount.addEventListener('click', async () => {
   elements.accountUsernameField.hidden = false;
   const email = elements.accountEmail.value.trim();
-  const username = normalizeMedicationText(elements.accountUsername.value).replace(/[^A-Za-z0-9_-]/g, '');
+  const username = normalizeMedicationText(elements.accountUsername.value).replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
   if (!username || username.length < 3) {
     elements.accountStatus.textContent = 'Choose a username with at least 3 letters or numbers.';
     elements.accountUsername.focus();
@@ -639,6 +639,12 @@ elements.accountForm.addEventListener('submit', async event => {
   } else {
     localStorage.removeItem(REMEMBER_EMAIL_KEY);
   }
+});
+
+elements.accountUsername.addEventListener('input', () => {
+  const start = elements.accountUsername.selectionStart;
+  elements.accountUsername.value = elements.accountUsername.value.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (start !== null) elements.accountUsername.setSelectionRange(start, start);
 });
 
 elements.signOut.addEventListener('click', async () => {
