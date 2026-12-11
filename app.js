@@ -289,7 +289,6 @@ function render() {
   elements.medicationList.innerHTML = data.medications.length
     ? data.medications.map(medication => {
         const recorded = dosesForDate(dateKey).some(dose => dose.medicationId === medication.id);
-        const details = [medication.strength, medication.quantity].filter(Boolean).join(' · ');
         const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
         const lastTaken = dateKey === todayKey
           ? scheduleStatus(medication)
@@ -298,7 +297,8 @@ function render() {
         return `<article class="medication-row">
           <div>
             <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
-            ${details ? `<p class="medication-details">${escapeHtml(details)}</p>` : ''}
+            ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
+            ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
             <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
             ${medication.schedule && medication.schedule !== 'as-needed' ? `<p class="schedule-label">${medication.schedule === 'morning-evening' ? 'Morning and evening' : `Every ${medication.intervalHours || 4} hours`}</p>` : ''}
             ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
