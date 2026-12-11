@@ -28,7 +28,7 @@ button { cursor: pointer; }
   max-width: 720px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 24px 20px 96px;
+  padding: 24px 20px calc(96px + env(safe-area-inset-bottom, 0px));
   background: var(--paper);
 }
 
@@ -155,7 +155,8 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; }
   left: 50%;
   width: 100%;
   max-width: 720px;
-  min-height: 72px;
+  min-height: calc(72px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   transform: translateX(-50%);
   border-top: 1px solid var(--line);
   background: rgba(255,255,255,0.96);
@@ -225,7 +226,8 @@ dialog input {
 .danger-button { margin-right: auto; border: 1px solid #e6caca; background: white; color: var(--red); }
 
 @media (max-width: 480px) {
-  .app-shell { padding-inline: 14px; }
+  .app-shell { padding-inline: 14px; padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+  .history-section { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
   .medication-row { grid-template-columns: minmax(0, 1fr) 82px; }
   .form-grid { grid-template-columns: 1fr; }
 }
