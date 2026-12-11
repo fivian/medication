@@ -102,14 +102,15 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; }
   display: grid;
   grid-template-columns: 1fr;
   align-items: end;
-  gap: 4px;
+  row-gap: 0;
+  column-gap: 0;
   min-height: 112px;
   padding: 14px 12px 14px 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
 }
-.medication-row h3 { margin: 0 0 3px; font-size: 19px; }
+.medication-row h3 { margin: 0; font-size: 19px; }
 .medication-edit-button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .medication-details { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
