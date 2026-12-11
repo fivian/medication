@@ -570,6 +570,16 @@ document.querySelector('#account-menu').addEventListener('click', () => {
 });
 
 document.querySelector('#close-account').addEventListener('click', () => elements.accountDialog.close());
+
+document.querySelector('#password-toggle').addEventListener('click', event => {
+  const passwordInput = document.querySelector('#account-password');
+  const showPassword = passwordInput.type === 'password';
+  passwordInput.type = showPassword ? 'text' : 'password';
+  event.currentTarget.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
+  event.currentTarget.setAttribute('title', showPassword ? 'Hide password' : 'Show password');
+  event.currentTarget.setAttribute('aria-pressed', String(showPassword));
+  event.currentTarget.textContent = showPassword ? '◎' : '◉';
+});
 document.querySelector('#medication-dialog [aria-label="Close"]').addEventListener('click', () => elements.medicationDialog.close());
 document.querySelector('#dose-dialog [aria-label="Close"]').addEventListener('click', () => elements.doseDialog.close());
 

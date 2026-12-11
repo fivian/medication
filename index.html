@@ -130,9 +130,11 @@
       <label>Email or username
         <input id="account-email" type="text" autocomplete="username" required>
       </label>
-      <label>Password
+      <label for="account-password">Password</label>
+      <div class="password-field">
         <input id="account-password" type="password" autocomplete="current-password" minlength="6" required>
-      </label>
+        <button class="password-toggle" id="password-toggle" type="button" aria-label="Show password" aria-pressed="false" title="Show password">◉</button>
+      </div>
       <label class="remember-label">
         <input id="remember-email" type="checkbox" checked>
         Remember email and keep me signed in
