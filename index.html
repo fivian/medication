@@ -19,6 +19,7 @@
         <span aria-hidden="true">•••</span>
       </button>
       <div class="menu" id="menu" hidden>
+        <button id="account-menu" type="button">Sign in</button>
         <button id="export-csv" type="button">Export CSV</button>
         <button id="backup" type="button">Backup</button>
         <button id="restore" type="button">Restore</button>
@@ -108,7 +109,29 @@
     </form>
   </dialog>
 
+  <dialog id="account-dialog">
+    <form id="account-form">
+      <div class="dialog-heading">
+        <h2 id="account-title">Sign in</h2>
+        <button class="icon-button" id="close-account" type="button" aria-label="Close">×</button>
+      </div>
+      <label>Email
+        <input id="account-email" type="email" autocomplete="email" required>
+      </label>
+      <label>Password
+        <input id="account-password" type="password" autocomplete="current-password" minlength="6" required>
+      </label>
+      <p id="account-status" class="account-status" role="status"></p>
+      <div class="dialog-actions">
+        <button class="danger-button" id="sign-out" type="button" hidden>Sign out</button>
+        <button class="text-button" id="create-account" type="button">Create account</button>
+        <button class="primary-button" id="sign-in-submit" type="submit">Sign in</button>
+      </div>
+    </form>
+  </dialog>
+
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
 </body>
 </html>

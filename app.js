@@ -1,4 +1,9 @@
 const STORAGE_KEY = 'medication-record-v1';
+const SUPABASE_URL = 'https://vneljdtfhdkiweczghhx.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2CqhAakign0_M8bcPpV8tA_ASmr1C_1';
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+let currentUser = null;
+let realtimeChannel = null;
 
 const defaultData = {
   medications: [
@@ -34,7 +39,16 @@ const elements = {
   menu: document.querySelector('#menu'),
   menuButton: document.querySelector('#menu-button'),
   todayButton: document.querySelector('#today-button'),
-  restoreFile: document.querySelector('#restore-file')
+  restoreFile: document.querySelector('#restore-file'),
+  accountDialog: document.querySelector('#account-dialog'),
+  accountForm: document.querySelector('#account-form'),
+  accountEmail: document.querySelector('#account-email'),
+  accountPassword: document.querySelector('#account-password'),
+  accountStatus: document.querySelector('#account-status'),
+  accountTitle: document.querySelector('#account-title'),
+  signOut: document.querySelector('#sign-out'),
+  signInSubmit: document.querySelector('#sign-in-submit'),
+  createAccount: document.querySelector('#create-account')
 };
 
 function loadData() {
@@ -51,6 +65,93 @@ function loadData() {
 }
 
 function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  syncCloudData();
+}
+
+async function syncCloudData() {
+  if (!currentUser) return;
+
+  const medications = data.medications.map(medication => ({
+    id: medication.id,
+    user_id: currentUser.id,
+    name: medication.name,
+    strength: medication.strength || '',
+    quantity: medication.quantity || '',
+    updated_at: new Date().toISOString()
+  }));
+  const doses = data.doses.map(dose => ({
+    id: dose.id,
+    user_id: currentUser.id,
+    medication_id: dose.medicationId,
+    dose_date: dose.date,
+    dose_time: dose.time,
+    updated_at: new Date().toISOString()
+  }));
+
+  const { data: cloudMedications } = await supabaseClient
+    .from('medications')
+    .select('id')
+    .eq('user_id', currentUser.id);
+  const { data: cloudDoses } = await supabaseClient
+    .from('doses')
+    .select('id')
+    .eq('user_id', currentUser.id);
+
+  if (medications.length) {
+    const { error } = await supabaseClient.from('medications').upsert(medications);
+    if (error) console.warn('Could not sync medications.', error);
+  }
+  if (doses.length) {
+    const { error } = await supabaseClient.from('doses').upsert(doses);
+    if (error) console.warn('Could not sync doses.', error);
+  }
+
+  const medicationIds = new Set(medications.map(medication => medication.id));
+  const doseIds = new Set(doses.map(dose => dose.id));
+  const staleMedicationIds = (cloudMedications || []).map(row => row.id).filter(id => !medicationIds.has(id));
+  const staleDoseIds = (cloudDoses || []).map(row => row.id).filter(id => !doseIds.has(id));
+
+  if (staleDoseIds.length) await supabaseClient.from('doses').delete().in('id', staleDoseIds);
+  if (staleMedicationIds.length) await supabaseClient.from('medications').delete().in('id', staleMedicationIds);
+}
+
+async function loadCloudData() {
+  if (!currentUser) return;
+
+  const [{ data: medications, error: medicationError }, { data: doses, error: doseError }] = await Promise.all([
+    supabaseClient.from('medications').select('*').eq('user_id', currentUser.id).order('name'),
+    supabaseClient.from('doses').select('*').eq('user_id', currentUser.id)
+  ]);
+
+  if (medicationError || doseError) {
+    console.warn('Could not load cloud medication data.', medicationError || doseError);
+    return;
+  }
+
+  if ((medications || []).length || (doses || []).length) {
+    data = {
+      medications: medications.map(medication => ({
+        id: medication.id,
+        name: medication.name,
+        strength: medication.strength || '',
+        quantity: medication.quantity || ''
+      })),
+      doses: doses.map(dose => ({
+        id: dose.id,
+        medicationId: dose.medication_id,
+        date: dose.dose_date,
+        time: dose.dose_time
+      }))
+    };
+  } else {
+    await syncCloudData();
+  }
+  saveDataLocally();
+  render();
+}
+
+function saveDataLocally() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
@@ -341,6 +442,75 @@ document.addEventListener('click', event => {
     elements.menu.hidden = true;
     elements.menuButton.setAttribute('aria-expanded', 'false');
   }
+});
+
+document.querySelector('#account-menu').addEventListener('click', () => {
+  elements.menu.hidden = true;
+  elements.accountDialog.showModal();
+  elements.accountStatus.textContent = currentUser ? currentUser.email : '';
+  elements.accountTitle.textContent = currentUser ? 'Account' : 'Sign in';
+  elements.signOut.hidden = !currentUser;
+  elements.signInSubmit.hidden = Boolean(currentUser);
+  elements.createAccount.hidden = Boolean(currentUser);
+  if (!currentUser) elements.accountEmail.focus();
+});
+
+document.querySelector('#close-account').addEventListener('click', () => elements.accountDialog.close());
+
+elements.createAccount.addEventListener('click', async () => {
+  elements.accountStatus.textContent = 'Creating account...';
+  const { data: authData, error } = await supabaseClient.auth.signUp({
+    email: elements.accountEmail.value,
+    password: elements.accountPassword.value
+  });
+  if (error) {
+    elements.accountStatus.textContent = error.message;
+    return;
+  }
+  elements.accountStatus.textContent = authData.session
+    ? 'Account created. Your medication data will now sync.'
+    : 'Check your email to confirm your account.';
+});
+
+elements.accountForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  elements.accountStatus.textContent = 'Signing in...';
+  const { error } = await supabaseClient.auth.signInWithPassword({
+    email: elements.accountEmail.value,
+    password: elements.accountPassword.value
+  });
+  if (error) {
+    elements.accountStatus.textContent = error.message;
+  }
+});
+
+elements.signOut.addEventListener('click', async () => {
+  await supabaseClient.auth.signOut();
+  elements.accountDialog.close();
+});
+
+supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+  currentUser = session?.user || null;
+  document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
+  if (currentUser) {
+    await loadCloudData();
+    elements.accountDialog.close();
+    if (!realtimeChannel) {
+      realtimeChannel = supabaseClient.channel('medication-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => loadCloudData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'doses' }, () => loadCloudData())
+        .subscribe();
+    }
+  } else if (realtimeChannel) {
+    await supabaseClient.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+  }
+});
+
+supabaseClient.auth.getSession().then(({ data }) => {
+  currentUser = data.session?.user || null;
+  document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
+  if (currentUser) loadCloudData();
 });
 
 render();

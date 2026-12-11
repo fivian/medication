@@ -182,6 +182,7 @@ dialog {
   box-shadow: var(--shadow);
 }
 dialog::backdrop { background: rgba(23,34,30,0.35); }
+.account-status { min-height: 18px; margin: 12px 0 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .dialog-heading { justify-content: space-between; }
 .dialog-heading h2 { margin: 0; font-size: 21px; }
 dialog form > label, .dose-medication-name { display: block; margin-top: 16px; }
