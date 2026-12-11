@@ -110,6 +110,7 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; }
   background: var(--surface);
 }
 .medication-row h3 { margin: 0 0 5px; font-size: 19px; }
+.medication-edit-button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .medication-details { margin: 0 0 6px; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken strong { color: var(--ink); }

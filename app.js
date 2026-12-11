@@ -12,6 +12,10 @@ const REMEMBER_EMAIL_KEY = 'medication-record-email';
 let currentUser = null;
 let realtimeChannel = null;
 
+function normalizeMedicationText(value) {
+  return String(value ?? '').trim().replace(/\s+/g, ' ');
+}
+
 const defaultData = {
   medications: [
     { id: crypto.randomUUID(), name: 'Medication A', strength: '500 mg', quantity: '1 tablet' },
@@ -89,9 +93,9 @@ async function syncCloudData() {
   const medications = data.medications.map(medication => ({
     id: medication.id,
     user_id: currentUser.id,
-    name: medication.name,
-    strength: medication.strength || '',
-    quantity: medication.quantity || '',
+    name: normalizeMedicationText(medication.name),
+    strength: normalizeMedicationText(medication.strength),
+    quantity: normalizeMedicationText(medication.quantity),
     updated_at: new Date().toISOString()
   }));
   const doses = data.doses.map(dose => ({
@@ -157,9 +161,9 @@ async function loadCloudData() {
     data = {
       medications: medications.map(medication => ({
         id: medication.id,
-        name: medication.name,
-        strength: medication.strength || '',
-        quantity: medication.quantity || ''
+        name: normalizeMedicationText(medication.name),
+        strength: normalizeMedicationText(medication.strength),
+        quantity: normalizeMedicationText(medication.quantity)
       })),
       doses: doses.map(dose => ({
         id: dose.id,
@@ -245,7 +249,7 @@ function render() {
 
         return `<article class="medication-row">
           <div>
-            <h3><button class="text-button" type="button" data-edit-medication="${medication.id}">${escapeHtml(medication.name)}</button></h3>
+            <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
             ${details ? `<p class="medication-details">${escapeHtml(details)}</p>` : ''}
             <p class="last-taken">Last taken: <strong>${escapeHtml(lastTaken)}</strong></p>
           </div>
@@ -296,15 +300,21 @@ function openDoseDialog(medicationId, doseId = '') {
 
 document.querySelector('#add-medication').addEventListener('click', () => openMedicationDialog());
 
+[elements.medicationName, elements.medicationStrength, elements.medicationQuantity].forEach(input => {
+  input.addEventListener('blur', () => {
+    input.value = normalizeMedicationText(input.value);
+  });
+});
+
 elements.medicationForm.addEventListener('submit', event => {
   event.preventEvent?.();
   event.preventDefault();
   const id = elements.medicationId.value;
   const medication = {
     id: id || crypto.randomUUID(),
-    name: elements.medicationName.value.trim(),
-    strength: elements.medicationStrength.value.trim(),
-    quantity: elements.medicationQuantity.value.trim()
+    name: normalizeMedicationText(elements.medicationName.value),
+    strength: normalizeMedicationText(elements.medicationStrength.value),
+    quantity: normalizeMedicationText(elements.medicationQuantity.value)
   };
   if (!medication.name) return;
 
@@ -458,7 +468,15 @@ elements.restoreFile.addEventListener('change', async () => {
     const restored = JSON.parse(await file.text());
     if (!Array.isArray(restored.medications) || !Array.isArray(restored.doses)) throw new Error('Invalid backup');
     if (!confirm('Restore this backup? It will replace the current medication data.')) return;
-    data = restored;
+    data = {
+      medications: restored.medications.map(medication => ({
+        id: medication.id,
+        name: normalizeMedicationText(medication.name),
+        strength: normalizeMedicationText(medication.strength),
+        quantity: normalizeMedicationText(medication.quantity)
+      })),
+      doses: restored.doses
+    };
     saveData();
     render();
   } catch (error) {
@@ -499,6 +517,8 @@ document.querySelector('#account-menu').addEventListener('click', () => {
 });
 
 document.querySelector('#close-account').addEventListener('click', () => elements.accountDialog.close());
+document.querySelector('#medication-dialog [aria-label="Close"]').addEventListener('click', () => elements.medicationDialog.close());
+document.querySelector('#dose-dialog [aria-label="Close"]').addEventListener('click', () => elements.doseDialog.close());
 
 elements.createAccount.addEventListener('click', async () => {
   elements.accountStatus.textContent = 'Creating account...';
