@@ -446,7 +446,7 @@ document.addEventListener('click', event => {
 
 document.querySelector('#account-menu').addEventListener('click', () => {
   elements.menu.hidden = true;
-  elements.accountDialog.showModal();
+  window.setTimeout(() => elements.accountDialog.showModal(), 0);
   elements.accountStatus.textContent = currentUser ? currentUser.email : '';
   elements.accountTitle.textContent = currentUser ? 'Account' : 'Sign in';
   elements.signOut.hidden = !currentUser;
