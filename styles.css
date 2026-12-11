@@ -226,8 +226,11 @@ dialog input {
 .danger-button { margin-right: auto; border: 1px solid #e6caca; background: white; color: var(--red); }
 
 @media (max-width: 480px) {
-  .app-shell { padding-inline: 14px; padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
-  .history-section { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .app-shell { padding-inline: 14px; padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .bottom-nav { height: 56px; min-height: 56px; padding-bottom: 0; }
+  .nav-button { height: 56px; flex-direction: row; gap: 7px; font-size: 13px; }
+  .nav-button span:first-child { margin-bottom: 0; }
+  .history-section { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .medication-row { grid-template-columns: minmax(0, 1fr) 82px; }
   .form-grid { grid-template-columns: 1fr; }
 }
