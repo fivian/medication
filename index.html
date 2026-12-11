@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#185b4a">
+  <title>My Medication</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Medication record</p>
+        <h1>My Medication</h1>
+      </div>
+      <button class="icon-button" id="menu-button" type="button" aria-label="Open menu" aria-expanded="false">
+        <span aria-hidden="true">•••</span>
+      </button>
+      <div class="menu" id="menu" hidden>
+        <button id="export-csv" type="button">Export CSV</button>
+        <button id="backup" type="button">Backup</button>
+        <button id="restore" type="button">Restore</button>
+      </div>
+    </header>
+
+    <section class="date-header">
+      <button class="icon-button" id="previous-day" type="button" aria-label="Previous day">‹</button>
+      <div>
+        <p id="day-name"></p>
+        <h2 id="selected-date"></h2>
+      </div>
+      <button class="icon-button" id="next-day" type="button" aria-label="Next day">›</button>
+    </section>
+
+    <section aria-labelledby="medications-heading">
+      <div class="section-heading">
+        <h2 id="medications-heading">Medication</h2>
+        <button class="text-button" id="add-medication" type="button">+ Add</button>
+      </div>
+      <div class="medication-list" id="medication-list"></div>
+    </section>
+
+    <section class="history-section" aria-labelledby="history-heading">
+      <div class="section-heading">
+        <h2 id="history-heading">History</h2>
+        <button class="text-button" id="today-button" type="button" hidden>Today</button>
+      </div>
+      <div class="history-list" id="history-list"></div>
+    </section>
+
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button class="nav-button active" id="medications-nav" type="button" aria-label="Medication">
+        <span aria-hidden="true">◆</span>
+        <span>Medication</span>
+      </button>
+      <button class="nav-button" id="history-nav" type="button" aria-label="History">
+        <span aria-hidden="true">◷</span>
+        <span>History</span>
+      </button>
+    </nav>
+  </main>
+
+  <dialog id="medication-dialog">
+    <form method="dialog" id="medication-form">
+      <div class="dialog-heading">
+        <h2 id="medication-dialog-title">Add medication</h2>
+        <button class="icon-button" value="cancel" aria-label="Close">×</button>
+      </div>
+      <input type="hidden" id="medication-id">
+      <label>Name
+        <input id="medication-name" name="name" type="text" maxlength="80" required>
+      </label>
+      <div class="form-grid">
+        <label>Strength
+          <input id="medication-strength" name="strength" type="text" maxlength="40" placeholder="e.g. 500 mg">
+        </label>
+        <label>Quantity
+          <input id="medication-quantity" name="quantity" type="text" maxlength="40" placeholder="e.g. 1 tablet">
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button class="danger-button" id="delete-medication" type="button" hidden>Delete</button>
+        <button class="primary-button" id="save-medication" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dose-dialog">
+    <form method="dialog" id="dose-form">
+      <div class="dialog-heading">
+        <h2>Record medication</h2>
+        <button class="icon-button" value="cancel" aria-label="Close">×</button>
+      </div>
+      <input type="hidden" id="dose-id">
+      <p class="dose-medication-name" id="dose-medication-name"></p>
+      <label>Date
+        <input id="dose-date" type="date" required>
+      </label>
+      <label>Time
+        <input id="dose-time" type="time" required>
+      </label>
+      <div class="dialog-actions">
+        <button class="danger-button" id="delete-dose" type="button">Delete entry</button>
+        <button class="primary-button" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input id="restore-file" type="file" accept="application/json,.json" hidden>
+  <script src="app.js"></script>
+</body>
+</html>
