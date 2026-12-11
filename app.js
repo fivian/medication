@@ -446,13 +446,12 @@ document.addEventListener('click', event => {
 
 document.querySelector('#account-menu').addEventListener('click', () => {
   elements.menu.hidden = true;
-  window.setTimeout(() => elements.accountDialog.showModal(), 0);
   elements.accountStatus.textContent = currentUser ? currentUser.email : '';
   elements.accountTitle.textContent = currentUser ? 'Account' : 'Sign in';
   elements.signOut.hidden = !currentUser;
   elements.signInSubmit.hidden = Boolean(currentUser);
   elements.createAccount.hidden = Boolean(currentUser);
-  if (!currentUser) elements.accountEmail.focus();
+  if (!currentUser) window.setTimeout(() => elements.accountEmail.focus(), 0);
 });
 
 document.querySelector('#close-account').addEventListener('click', () => elements.accountDialog.close());
