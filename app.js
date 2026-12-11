@@ -438,7 +438,8 @@ function downloadFile(content, filename, type) {
 }
 
 document.addEventListener('click', event => {
-  if (!elements.menu.contains(event.target) && event.target !== elements.menuButton) {
+  const clickedMenuButton = event.target.closest('#menu-button');
+  if (!elements.menu.contains(event.target) && !clickedMenuButton) {
     elements.menu.hidden = true;
     elements.menuButton.setAttribute('aria-expanded', 'false');
   }
