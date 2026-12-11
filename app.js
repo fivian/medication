@@ -1,7 +1,14 @@
 const STORAGE_KEY = 'medication-record-v1';
 const SUPABASE_URL = 'https://vneljdtfhdkiweczghhx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2CqhAakign0_M8bcPpV8tA_ASmr1C_1';
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true
+  }
+});
+const REMEMBER_EMAIL_KEY = 'medication-record-email';
 let currentUser = null;
 let realtimeChannel = null;
 
@@ -48,8 +55,15 @@ const elements = {
   accountTitle: document.querySelector('#account-title'),
   signOut: document.querySelector('#sign-out'),
   signInSubmit: document.querySelector('#sign-in-submit'),
-  createAccount: document.querySelector('#create-account')
+  createAccount: document.querySelector('#create-account'),
+  rememberEmail: document.querySelector('#remember-email')
 };
+
+const rememberedEmail = localStorage.getItem(REMEMBER_EMAIL_KEY);
+if (rememberedEmail) {
+  elements.accountEmail.value = rememberedEmail;
+  elements.rememberEmail.checked = true;
+}
 
 function loadData() {
   try {
@@ -488,13 +502,19 @@ document.querySelector('#close-account').addEventListener('click', () => element
 
 elements.createAccount.addEventListener('click', async () => {
   elements.accountStatus.textContent = 'Creating account...';
+  const email = elements.accountEmail.value.trim();
   const { data: authData, error } = await supabaseClient.auth.signUp({
-    email: elements.accountEmail.value,
+    email,
     password: elements.accountPassword.value
   });
   if (error) {
     elements.accountStatus.textContent = error.message;
     return;
+  }
+  if (elements.rememberEmail.checked) {
+    localStorage.setItem(REMEMBER_EMAIL_KEY, email);
+  } else {
+    localStorage.removeItem(REMEMBER_EMAIL_KEY);
   }
   elements.accountStatus.textContent = authData.session
     ? 'Account created. Your medication data will now sync.'
@@ -504,12 +524,17 @@ elements.createAccount.addEventListener('click', async () => {
 elements.accountForm.addEventListener('submit', async event => {
   event.preventDefault();
   elements.accountStatus.textContent = 'Signing in...';
+  const email = elements.accountEmail.value.trim();
   const { error } = await supabaseClient.auth.signInWithPassword({
-    email: elements.accountEmail.value,
+    email,
     password: elements.accountPassword.value
   });
   if (error) {
     elements.accountStatus.textContent = error.message;
+  } else if (elements.rememberEmail.checked) {
+    localStorage.setItem(REMEMBER_EMAIL_KEY, email);
+  } else {
+    localStorage.removeItem(REMEMBER_EMAIL_KEY);
   }
 });
 
