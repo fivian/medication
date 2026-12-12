@@ -1,5 +1,6 @@
 const DEMO_STORAGE_KEY = 'medication-record-demo-v1';
 const USER_STORAGE_PREFIX = 'medication-record-user-v1:';
+const USERNAME_STORAGE_PREFIX = 'medication-record-username-v1:';
 const SUPABASE_URL = 'https://vneljdtfhdkiweczghhx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2CqhAakign0_M8bcPpV8tA_ASmr1C_1';
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -333,8 +334,11 @@ function remainingIntervalText(minutes) {
 }
 
 function updateUserIdentity() {
+  const savedUsername = currentUser
+    ? localStorage.getItem(`${USERNAME_STORAGE_PREFIX}${currentUser.id}`)
+    : '';
   const username = currentUser
-    ? normalizeUsername(currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User'
+    ? normalizeUsername(savedUsername || currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User'
     : 'Demo';
   elements.appTitle.textContent = `My Medication - ${username}`;
 }
@@ -744,16 +748,22 @@ elements.accountForm.addEventListener('submit', async event => {
     email = resolvedEmail;
   }
 
-  const { error } = await supabaseClient.auth.signInWithPassword({
+  const { data: signInData, error } = await supabaseClient.auth.signInWithPassword({
     email,
     password: elements.accountPassword.value
   });
   if (error) {
     elements.accountStatus.textContent = error.message;
-  } else if (elements.rememberEmail.checked) {
-    localStorage.setItem(REMEMBER_EMAIL_KEY, email);
   } else {
-    localStorage.removeItem(REMEMBER_EMAIL_KEY);
+    if (!identifier.includes('@') && signInData.user) {
+      const username = normalizeUsername(identifier);
+      if (username) {
+        localStorage.setItem(`${USERNAME_STORAGE_PREFIX}${signInData.user.id}`, username);
+        if (currentUser?.id === signInData.user.id) updateUserIdentity();
+      }
+    }
+    if (elements.rememberEmail.checked) localStorage.setItem(REMEMBER_EMAIL_KEY, email);
+    else localStorage.removeItem(REMEMBER_EMAIL_KEY);
   }
 });
 
