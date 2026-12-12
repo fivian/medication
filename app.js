@@ -18,6 +18,10 @@ function normalizeMedicationText(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
 }
 
+function normalizeUsername(value) {
+  return String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
+}
+
 const starterMedications = [
   { name: 'Medication A', strength: '500 mg', quantity: '1 tablet' },
   { name: 'Medication B', strength: '20 mg', quantity: '1 tablet' },
@@ -330,7 +334,7 @@ function remainingIntervalText(minutes) {
 
 function updateUserIdentity() {
   const username = currentUser
-    ? normalizeMedicationText(currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User'
+    ? normalizeUsername(currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User'
     : 'Demo';
   elements.appTitle.textContent = `My Medication - ${username}`;
 }
@@ -700,7 +704,7 @@ elements.createAccount.addEventListener('click', async () => {
     return;
   }
 
-  const username = email.split('@')[0].replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
+  const username = normalizeUsername(email.split('@')[0]);
   elements.accountStatus.textContent = 'Creating account...';
   const { data: authData, error } = await supabaseClient.auth.signUp({
     email,
