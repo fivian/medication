@@ -1,4 +1,5 @@
-const STORAGE_KEY = 'medication-record-v1';
+const DEMO_STORAGE_KEY = 'medication-record-demo-v1';
+const USER_STORAGE_PREFIX = 'medication-record-user-v1:';
 const SUPABASE_URL = 'https://vneljdtfhdkiweczghhx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2CqhAakign0_M8bcPpV8tA_ASmr1C_1';
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -11,6 +12,7 @@ const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLI
 const REMEMBER_EMAIL_KEY = 'medication-record-email';
 let currentUser = null;
 let realtimeChannel = null;
+let activeStorageKey = DEMO_STORAGE_KEY;
 
 function normalizeMedicationText(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -37,7 +39,7 @@ const defaultData = {
   doses: []
 };
 
-let data = loadData();
+let data = loadData(activeStorageKey);
 let selectedDate = new Date();
 
 const elements = {
@@ -84,9 +86,9 @@ if (rememberedEmail) {
   elements.rememberEmail.checked = true;
 }
 
-function loadData() {
+function loadData(storageKey) {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(storageKey);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed.medications) && Array.isArray(parsed.doses)) {
@@ -96,7 +98,7 @@ function loadData() {
           .map(medication => medication.id));
         if (starterIds.size) {
           parsed.medications = parsed.medications.filter(medication => !starterIds.has(medication.id));
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
         }
         return parsed;
       }
@@ -108,8 +110,20 @@ function loadData() {
 }
 
 function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  saveDataLocally();
   syncCloudData();
+}
+
+function activateUser(user) {
+  const nextStorageKey = user ? `${USER_STORAGE_PREFIX}${user.id}` : DEMO_STORAGE_KEY;
+  if (nextStorageKey !== activeStorageKey) {
+    saveDataLocally();
+    activeStorageKey = nextStorageKey;
+    data = loadData(activeStorageKey);
+  }
+  currentUser = user;
+  document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
+  render();
 }
 
 async function syncCloudData() {
@@ -168,12 +182,14 @@ async function syncNow() {
 
 async function loadCloudData() {
   if (!currentUser) return;
+  const userId = currentUser.id;
 
   const [{ data: medications, error: medicationError }, { data: doses, error: doseError }] = await Promise.all([
-    supabaseClient.from('medications').select('*').eq('user_id', currentUser.id).order('name'),
-    supabaseClient.from('doses').select('*').eq('user_id', currentUser.id)
+    supabaseClient.from('medications').select('*').eq('user_id', userId).order('name'),
+    supabaseClient.from('doses').select('*').eq('user_id', userId)
   ]);
 
+  if (currentUser?.id !== userId) return;
   if (medicationError || doseError) {
     console.warn('Could not load cloud medication data.', medicationError || doseError);
     return;
@@ -231,7 +247,7 @@ async function loadCloudData() {
 }
 
 function saveDataLocally() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  localStorage.setItem(activeStorageKey, JSON.stringify(data));
 }
 
 function localDateKey(date) {
@@ -743,9 +759,7 @@ elements.signOut.addEventListener('click', async () => {
 });
 
 supabaseClient.auth.onAuthStateChange(async (_event, session) => {
-  currentUser = session?.user || null;
-  document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
-  render();
+  activateUser(session?.user || null);
   if (currentUser) {
     await loadCloudData();
     elements.accountDialog.close();
@@ -762,9 +776,7 @@ supabaseClient.auth.onAuthStateChange(async (_event, session) => {
 });
 
 supabaseClient.auth.getSession().then(({ data }) => {
-  currentUser = data.session?.user || null;
-  document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
-  render();
+  activateUser(data.session?.user || null);
   if (currentUser) loadCloudData();
 });
 
