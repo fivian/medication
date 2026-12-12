@@ -16,12 +16,24 @@ function normalizeMedicationText(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
 }
 
+const starterMedications = [
+  { name: 'Medication A', strength: '500 mg', quantity: '1 tablet' },
+  { name: 'Medication B', strength: '20 mg', quantity: '1 tablet' },
+  { name: 'Medication C', strength: '', quantity: '1 tablet' }
+];
+
+function isStarterMedication(medication) {
+  return starterMedications.some(starter =>
+    medication.name === starter.name &&
+    normalizeMedicationText(medication.strength) === starter.strength &&
+    normalizeMedicationText(medication.quantity) === starter.quantity &&
+    (!medication.schedule || medication.schedule === 'as-needed') &&
+    !medication.intervalHours
+  );
+}
+
 const defaultData = {
-  medications: [
-    { id: crypto.randomUUID(), name: 'Medication A', strength: '500 mg', quantity: '1 tablet' },
-    { id: crypto.randomUUID(), name: 'Medication B', strength: '20 mg', quantity: '1 tablet' },
-    { id: crypto.randomUUID(), name: 'Medication C', strength: '', quantity: '1 tablet' }
-  ],
+  medications: [],
   doses: []
 };
 
@@ -29,6 +41,7 @@ let data = loadData();
 let selectedDate = new Date();
 
 const elements = {
+  appTitle: document.querySelector('#app-title'),
   medicationList: document.querySelector('#medication-list'),
   historyList: document.querySelector('#history-list'),
   dayName: document.querySelector('#day-name'),
@@ -76,7 +89,17 @@ function loadData() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed.medications) && Array.isArray(parsed.doses)) return parsed;
+      if (Array.isArray(parsed.medications) && Array.isArray(parsed.doses)) {
+        const starterIds = new Set(parsed.medications
+          .filter(medication => isStarterMedication(medication) &&
+            !parsed.doses.some(dose => dose.medicationId === medication.id))
+          .map(medication => medication.id));
+        if (starterIds.size) {
+          parsed.medications = parsed.medications.filter(medication => !starterIds.has(medication.id));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        }
+        return parsed;
+      }
     }
   } catch (error) {
     console.warn('Could not load saved medication data.', error);
@@ -156,9 +179,25 @@ async function loadCloudData() {
     return;
   }
 
-  if ((medications || []).length || (doses || []).length) {
+  const starterCloudIds = new Set((medications || [])
+    .filter(medication => isStarterMedication({
+      ...medication,
+      intervalHours: medication.interval_hours
+    }) && !(doses || []).some(dose => dose.medication_id === medication.id))
+    .map(medication => medication.id));
+  const cloudMedications = (medications || []).filter(medication => !starterCloudIds.has(medication.id));
+
+  if (starterCloudIds.size) {
+    const { error } = await supabaseClient.from('medications')
+      .delete()
+      .eq('user_id', currentUser.id)
+      .in('id', Array.from(starterCloudIds));
+    if (error) console.warn('Could not remove starter medications from cloud data.', error);
+  }
+
+  if (cloudMedications.length || (doses || []).length) {
     const mergedMedications = new Map(data.medications.map(medication => [medication.id, medication]));
-    for (const medication of medications || []) {
+    for (const medication of cloudMedications) {
       mergedMedications.set(medication.id, {
         id: medication.id,
         name: normalizeMedicationText(medication.name),
@@ -251,6 +290,35 @@ function scheduleStatus(medication) {
   return elapsedSinceDose(medication.id);
 }
 
+function minimumIntervalStatus(medication) {
+  const intervalHours = Number(medication.intervalHours);
+  if (!Number.isFinite(intervalHours) || intervalHours <= 0) return null;
+
+  const latest = latestDose(medication.id);
+  if (!latest) return { intervalHours, remainingMinutes: 0 };
+
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
+  return {
+    intervalHours,
+    remainingMinutes: Math.max(0, Math.ceil(intervalHours * 60 - elapsedMinutes))
+  };
+}
+
+function remainingIntervalText(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  if (hours && remainingMinutes) return `${hours} hr ${remainingMinutes} min remaining`;
+  if (hours) return `${hours} hr remaining`;
+  return `${remainingMinutes} min remaining`;
+}
+
+function updateUserIdentity() {
+  const username = currentUser
+    ? normalizeMedicationText(currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User'
+    : 'Demo';
+  elements.appTitle.textContent = `My Medication - ${username}`;
+}
+
 function elapsedSinceDose(medicationId) {
   const latest = latestDose(medicationId);
   if (!latest) return 'Not recorded';
@@ -281,20 +349,28 @@ function lastTakenText(medicationId) {
 }
 
 function render() {
+  updateUserIdentity();
   const dateKey = localDateKey(selectedDate);
   formatDateHeading(selectedDate);
   const todayKey = localDateKey(new Date());
+  const now = Date.now();
+  const historyDoses = data.doses
+    .map(dose => ({ dose, timestamp: parseDateTime(dose.date, dose.time).getTime() }))
+    .filter(({ timestamp }) => timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now)
+    .sort((a, b) => b.timestamp - a.timestamp);
   elements.todayButton.hidden = dateKey === todayKey;
 
   elements.medicationList.innerHTML = data.medications.length
     ? data.medications.map(medication => {
         const recorded = dosesForDate(dateKey).some(dose => dose.medicationId === medication.id);
         const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
+        const minimumInterval = minimumIntervalStatus(medication);
+        const intervalWarning = dateKey === todayKey && minimumInterval?.remainingMinutes > 0;
         const lastTaken = dateKey === todayKey
           ? scheduleStatus(medication)
           : medicationDoses.at(-1)?.time || lastTakenText(medication.id);
 
-        return `<article class="medication-row">
+        return `<article class="medication-row${intervalWarning ? ' interval-warning' : ''}">
           <div class="medication-heading">
             <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
           </div>
@@ -302,13 +378,14 @@ function render() {
             <div class="medication-info">
             ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
-            ${medication.schedule && medication.schedule !== 'as-needed' ? `<p class="schedule-label">${medication.schedule === 'morning-evening' ? 'Morning and evening' : `Every ${medication.intervalHours || 4} hours`}</p>` : ''}
+            ${medication.schedule === 'morning-evening' ? '<p class="schedule-label">Morning and evening</p>' : ''}
+              ${minimumInterval ? `<p class="minimum-interval">Minimum interval: <strong>${minimumInterval.intervalHours} hour${minimumInterval.intervalHours === 1 ? '' : 's'}</strong>${intervalWarning ? ` · ${remainingIntervalText(minimumInterval.remainingMinutes)}` : ''}</p>` : ''}
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
             <div class="medication-action">
-              <button class="record-button${recorded ? ' recorded' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}">
-                Administer
+              <button class="record-button${recorded ? ' recorded' : ''}${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', minimum interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
+                Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
               </button>
             </div>
           </div>
@@ -316,18 +393,20 @@ function render() {
       }).join('')
     : '<p class="empty-state">No medications added yet.</p>';
 
-  const doses = dosesForDate(dateKey);
-  elements.historyList.innerHTML = doses.length
-    ? doses.map(dose => {
+  elements.historyList.innerHTML = historyDoses.length
+    ? historyDoses.map(({ dose }) => {
         const medication = data.medications.find(item => item.id === dose.medicationId);
         const details = medication ? [medication.strength, medication.quantity].filter(Boolean).join(' · ') : '';
+        const doseDateTime = parseDateTime(dose.date, dose.time);
+        const displayDate = doseDateTime.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
+        const displayTime = doseDateTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
         return `<article class="history-row">
-          <time>${escapeHtml(dose.time)}</time>
+          <time datetime="${escapeHtml(`${dose.date}T${dose.time}`)}">${escapeHtml(`${displayDate} ${displayTime}`)}</time>
           <p>${escapeHtml(medicationName(dose.medicationId))}${details ? `<small>${escapeHtml(details)}</small>` : ''}</p>
           <button type="button" data-edit-dose="${dose.id}" aria-label="Edit or delete entry">•••</button>
         </article>`;
       }).join('')
-    : '<p class="empty-state">No medication recorded for this day.</p>';
+    : '<p class="empty-state">No medication recorded in the past 24 hours.</p>';
 }
 
 function openMedicationDialog(medicationId = '') {
@@ -337,8 +416,7 @@ function openMedicationDialog(medicationId = '') {
   elements.medicationStrength.value = medication?.strength || '';
   elements.medicationQuantity.value = medication?.quantity || '';
   elements.medicationSchedule.value = medication?.schedule || 'as-needed';
-  elements.medicationInterval.value = medication?.intervalHours || 4;
-  document.querySelector('#interval-field').hidden = elements.medicationSchedule.value !== 'interval';
+  elements.medicationInterval.value = medication?.intervalHours ?? (medication?.schedule === 'interval' ? 4 : '');
   elements.medicationDialogTitle.textContent = medication ? 'Edit medication' : 'Add medication';
   elements.deleteMedication.hidden = !medication;
   elements.medicationDialog.showModal();
@@ -360,7 +438,9 @@ function openDoseDialog(medicationId, doseId = '') {
 document.querySelector('#add-medication').addEventListener('click', () => openMedicationDialog());
 
 elements.medicationSchedule.addEventListener('change', () => {
-  document.querySelector('#interval-field').hidden = elements.medicationSchedule.value !== 'interval';
+  if (elements.medicationSchedule.value === 'interval' && !elements.medicationInterval.value) {
+    elements.medicationInterval.value = '4';
+  }
 });
 
 [elements.medicationName, elements.medicationStrength, elements.medicationQuantity].forEach(input => {
@@ -379,7 +459,7 @@ elements.medicationForm.addEventListener('submit', event => {
     strength: normalizeMedicationText(elements.medicationStrength.value),
     quantity: normalizeMedicationText(elements.medicationQuantity.value),
     schedule: elements.medicationSchedule.value,
-    intervalHours: elements.medicationSchedule.value === 'interval' ? Number(elements.medicationInterval.value) : null
+    intervalHours: elements.medicationInterval.value ? Number(elements.medicationInterval.value) : null
   };
   if (!medication.name) return;
 
@@ -665,6 +745,7 @@ elements.signOut.addEventListener('click', async () => {
 supabaseClient.auth.onAuthStateChange(async (_event, session) => {
   currentUser = session?.user || null;
   document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
+  render();
   if (currentUser) {
     await loadCloudData();
     elements.accountDialog.close();
@@ -683,10 +764,18 @@ supabaseClient.auth.onAuthStateChange(async (_event, session) => {
 supabaseClient.auth.getSession().then(({ data }) => {
   currentUser = data.session?.user || null;
   document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
+  render();
   if (currentUser) loadCloudData();
 });
 
 render();
+
+setInterval(() => {
+  if (localDateKey(selectedDate) === localDateKey(new Date()) &&
+      data.medications.some(medication => Number(medication.intervalHours) > 0)) {
+    render();
+  }
+}, 60_000);
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(console.warn));

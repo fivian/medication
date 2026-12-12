@@ -13,7 +13,7 @@
     <header class="topbar">
       <div>
         <p class="eyebrow">Medication record</p>
-        <h1>My Medication</h1>
+        <h1 id="app-title">My Medication</h1>
       </div>
       <button class="icon-button" id="menu-button" type="button" aria-label="Open menu" aria-expanded="false">
         <span aria-hidden="true">•••</span>
@@ -48,6 +48,7 @@
     <section class="history-section" aria-labelledby="history-heading">
       <div class="section-heading">
         <h2 id="history-heading">History</h2>
+        <p class="history-period">Past 24 hours</p>
         <button class="text-button" id="today-button" type="button" hidden>Today</button>
       </div>
       <div class="history-list" id="history-list"></div>
@@ -90,8 +91,8 @@
           <option value="interval">Every few hours</option>
         </select>
       </label>
-      <label id="interval-field" hidden>Repeat interval (hours)
-        <input id="medication-interval" type="number" min="1" max="24" step="1" value="4">
+      <label id="minimum-interval-field">Minimum interval between doses (hours)
+        <input id="medication-interval" type="number" min="1" max="168" step="0.5">
       </label>
       <div class="dialog-actions">
         <button class="danger-button" id="delete-medication" type="button" hidden>Delete</button>
