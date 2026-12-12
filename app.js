@@ -295,20 +295,22 @@ function render() {
           : medicationDoses.at(-1)?.time || lastTakenText(medication.id);
 
         return `<article class="medication-row">
-          <div>
+          <div class="medication-heading">
             <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
+          </div>
+          <div class="medication-footer">
+            <div class="medication-info">
             ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
             ${medication.schedule && medication.schedule !== 'as-needed' ? `<p class="schedule-label">${medication.schedule === 'morning-evening' ? 'Morning and evening' : `Every ${medication.intervalHours || 4} hours`}</p>` : ''}
-          </div>
-          <div class="medication-footer">
-            <div>
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
-            <button class="record-button${recorded ? ' recorded' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}">
-              Administer
-            </button>
+            <div class="medication-action">
+              <button class="record-button${recorded ? ' recorded' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}">
+                Administer
+              </button>
+            </div>
           </div>
         </article>`;
       }).join('')

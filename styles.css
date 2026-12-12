@@ -100,26 +100,25 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; }
 .medication-list, .history-list { display: grid; gap: 8px; }
 .medication-row {
   display: grid;
-  grid-template-columns: 1fr;
-  align-items: end;
-  row-gap: 0;
-  column-gap: 0;
-  min-height: 112px;
-  padding: 14px 12px 14px 16px;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
 }
+.medication-heading { padding: 14px 16px 10px; }
 .medication-row h3 { margin: 0; font-size: 19px; }
-.medication-edit-button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.medication-edit-button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; margin-left: -5px; }
 .medication-details { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .last-taken strong { color: var(--ink); }
-.medication-footer { display: grid; margin-top: 0; grid-template-columns: minmax(0, 1fr) 132px; align-items: end; gap: 12px; }
-.medication-footer .record-button { justify-self: end; }
+.medication-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, 132px); border-top: 1px solid var(--line); }
+.medication-info { display: grid; align-content: center; gap: 4px; min-width: 0; padding: 12px 16px 14px; }
+.medication-action { display: grid; place-items: center; padding: 12px; border-left: 1px solid var(--line); }
+.medication-action .record-button { width: 100%; min-width: 0; }
 .dose-count { margin: 4px 0 0; color: var(--green); font-family: Arial, sans-serif; font-size: 12px; }
-.schedule-label { margin: 3px 0 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 12px; }
-.medication-row .record-button { justify-self: end; }
+.schedule-label { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 12px; }
 .record-button {
   min-width: 132px;
   min-height: 44px;
@@ -240,7 +239,6 @@ dialog input {
   .record-button { width: 132px; min-width: 132px; white-space: nowrap; }
   .nav-button span:first-child { margin-bottom: 0; }
   .history-section { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
-  .medication-row { grid-template-columns: 1fr; }
-  .medication-footer { grid-template-columns: minmax(0, 1fr) 132px; }
+  .medication-footer { grid-template-columns: minmax(0, 1fr) minmax(112px, 132px); }
   .form-grid { grid-template-columns: 1fr; }
 }
