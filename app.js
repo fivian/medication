@@ -308,7 +308,7 @@ function scheduleLabel(medication) {
   if (medication.schedule === 'once-daily') return 'Regular · once daily';
   if (medication.schedule === 'morning-evening') return 'Regular · morning and evening';
   if (medication.schedule === 'interval') return `Regular · every ${medication.intervalHours || 4} hours`;
-  return 'As needed · maximum frequency applies';
+  return 'As needed · max. frequency applies';
 }
 
 function doseTimingStatus(medication) {
@@ -444,12 +444,12 @@ function render() {
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
               <p class="schedule-label">${escapeHtml(scheduleLabel(medication))}</p>
               <p class="dose-status${doseDue ? ' due' : ''}${intervalWarning ? ' interval-warning' : ''}">${escapeHtml(timing.label)}</p>
-              <p class="minimum-interval">Minimum time between doses: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
+              <p class="minimum-interval">Min. time between doses: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
             <div class="medication-action">
-              <button class="record-button${recorded ? ' recorded' : ''}${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', minimum interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
+              <button class="record-button${recorded ? ' recorded' : ''}${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
                 Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
               </button>
             </div>
