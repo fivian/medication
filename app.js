@@ -404,7 +404,9 @@ function render() {
     medications.sort((a, b) => {
       const aRank = a.timing.isDue ? 0 : a.medication.schedule === 'as-needed' ? 2 : 1;
       const bRank = b.timing.isDue ? 0 : b.medication.schedule === 'as-needed' ? 2 : 1;
-      return aRank - bRank || a.originalIndex - b.originalIndex;
+      return aRank - bRank ||
+        (aRank === 1 ? a.timing.remainingMinutes - b.timing.remainingMinutes : 0) ||
+        a.originalIndex - b.originalIndex;
     });
   }
 
