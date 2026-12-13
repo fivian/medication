@@ -295,42 +295,53 @@ function latestDose(medicationId) {
     .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))[0] || null;
 }
 
-function scheduleStatus(medication) {
-  const latest = latestDose(medication.id);
-  if (!latest) return 'Not recorded';
-  if (medication.schedule === 'interval' && medication.intervalHours) {
-    const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
-    const intervalMinutes = Number(medication.intervalHours) * 60;
-    const remainingMinutes = Math.max(0, intervalMinutes - elapsedMinutes);
-    if (remainingMinutes === 0) return `Due now · ${elapsedSinceDose(medication.id)}`;
-    if (remainingMinutes < 60) return `Due in ${remainingMinutes} min · ${elapsedSinceDose(medication.id)}`;
-    const remainingHours = Math.floor(remainingMinutes / 60);
-    const remainingRemainder = remainingMinutes % 60;
-    return `Due in ${remainingHours} hr${remainingRemainder ? ` ${remainingRemainder} min` : ''} · ${elapsedSinceDose(medication.id)}`;
-  }
-  return elapsedSinceDose(medication.id);
+function defaultIntervalHours(schedule) {
+  if (schedule === 'once-daily') return 20;
+  if (schedule === 'morning-evening') return 10;
+  if (schedule === 'interval') return 4;
+  return 1;
 }
 
-function minimumIntervalStatus(medication) {
-  const intervalHours = Number(medication.intervalHours);
-  if (!Number.isFinite(intervalHours) || intervalHours <= 0) return null;
+function scheduleLabel(medication) {
+  if (medication.schedule === 'once-daily') return 'Regular · once daily';
+  if (medication.schedule === 'morning-evening') return 'Regular · morning and evening';
+  if (medication.schedule === 'interval') return `Regular · every ${medication.intervalHours || 4} hours`;
+  return 'As needed · maximum frequency applies';
+}
 
+function doseTimingStatus(medication) {
+  const isAsNeeded = medication.schedule === 'as-needed';
+  const intervalHours = Number(medication.intervalHours) || defaultIntervalHours(medication.schedule);
   const latest = latestDose(medication.id);
-  if (!latest) return { intervalHours, remainingMinutes: 0 };
+  if (!latest) {
+    return {
+      intervalHours,
+      remainingMinutes: 0,
+      isDue: !isAsNeeded,
+      isTooSoon: false,
+      label: isAsNeeded ? 'Available when needed' : 'Due'
+    };
+  }
 
   const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
+  const remainingMinutes = Math.max(0, Math.ceil(intervalHours * 60 - elapsedMinutes));
   return {
     intervalHours,
-    remainingMinutes: Math.max(0, Math.ceil(intervalHours * 60 - elapsedMinutes))
+    remainingMinutes,
+    isDue: !isAsNeeded && remainingMinutes === 0,
+    isTooSoon: remainingMinutes > 0,
+    label: remainingMinutes > 0
+      ? `${isAsNeeded ? 'Available again' : 'Due'} in ${remainingIntervalText(remainingMinutes)}`
+      : isAsNeeded ? 'Available when needed' : 'Due'
   };
 }
 
 function remainingIntervalText(minutes) {
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
-  if (hours && remainingMinutes) return `${hours} hr ${remainingMinutes} min remaining`;
-  if (hours) return `${hours} hr remaining`;
-  return `${remainingMinutes} min remaining`;
+  if (hours && remainingMinutes) return `${hours} hr ${remainingMinutes} min`;
+  if (hours) return `${hours} hr`;
+  return `${remainingMinutes} min`;
 }
 
 function updateUserIdentity() {
@@ -384,17 +395,30 @@ function render() {
     .sort((a, b) => b.timestamp - a.timestamp);
   elements.todayButton.hidden = dateKey === todayKey;
 
-  elements.medicationList.innerHTML = data.medications.length
-    ? data.medications.map(medication => {
+  const medications = data.medications.map((medication, originalIndex) => ({
+    medication,
+    timing: doseTimingStatus(medication),
+    originalIndex
+  }));
+  if (dateKey === todayKey) {
+    medications.sort((a, b) => {
+      const aRank = a.timing.isDue ? 0 : a.medication.schedule === 'as-needed' ? 2 : 1;
+      const bRank = b.timing.isDue ? 0 : b.medication.schedule === 'as-needed' ? 2 : 1;
+      return aRank - bRank || a.originalIndex - b.originalIndex;
+    });
+  }
+
+  elements.medicationList.innerHTML = medications.length
+    ? medications.map(({ medication, timing }) => {
         const recorded = dosesForDate(dateKey).some(dose => dose.medicationId === medication.id);
         const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
-        const minimumInterval = minimumIntervalStatus(medication);
-        const intervalWarning = dateKey === todayKey && minimumInterval?.remainingMinutes > 0;
+        const intervalWarning = dateKey === todayKey && timing.isTooSoon;
+        const doseDue = dateKey === todayKey && timing.isDue;
         const lastTaken = dateKey === todayKey
-          ? scheduleStatus(medication)
+          ? elapsedSinceDose(medication.id)
           : medicationDoses.at(-1)?.time || lastTakenText(medication.id);
 
-        return `<article class="medication-row${intervalWarning ? ' interval-warning' : ''}">
+        return `<article class="medication-row${doseDue ? ' dose-due' : ''}${intervalWarning ? ' interval-warning' : ''}">
           <div class="medication-heading">
             <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
           </div>
@@ -402,8 +426,9 @@ function render() {
             <div class="medication-info">
             ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
-            ${medication.schedule === 'morning-evening' ? '<p class="schedule-label">Morning and evening</p>' : ''}
-              ${minimumInterval ? `<p class="minimum-interval">Minimum interval: <strong>${minimumInterval.intervalHours} hour${minimumInterval.intervalHours === 1 ? '' : 's'}</strong>${intervalWarning ? ` · ${remainingIntervalText(minimumInterval.remainingMinutes)}` : ''}</p>` : ''}
+              <p class="schedule-label">${escapeHtml(scheduleLabel(medication))}</p>
+              <p class="dose-status${doseDue ? ' due' : ''}${intervalWarning ? ' interval-warning' : ''}">${escapeHtml(timing.label)}</p>
+              <p class="minimum-interval">Minimum time between doses: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
@@ -440,7 +465,7 @@ function openMedicationDialog(medicationId = '') {
   elements.medicationStrength.value = medication?.strength || '';
   elements.medicationQuantity.value = medication?.quantity || '';
   elements.medicationSchedule.value = medication?.schedule || 'as-needed';
-  elements.medicationInterval.value = medication?.intervalHours ?? (medication?.schedule === 'interval' ? 4 : '');
+  elements.medicationInterval.value = medication?.intervalHours ?? defaultIntervalHours(elements.medicationSchedule.value);
   elements.medicationDialogTitle.textContent = medication ? 'Edit medication' : 'Add medication';
   elements.deleteMedication.hidden = !medication;
   elements.medicationDialog.showModal();
@@ -462,9 +487,7 @@ function openDoseDialog(medicationId, doseId = '') {
 document.querySelector('#add-medication').addEventListener('click', () => openMedicationDialog());
 
 elements.medicationSchedule.addEventListener('change', () => {
-  if (elements.medicationSchedule.value === 'interval' && !elements.medicationInterval.value) {
-    elements.medicationInterval.value = '4';
-  }
+  elements.medicationInterval.value = defaultIntervalHours(elements.medicationSchedule.value);
 });
 
 [elements.medicationName, elements.medicationStrength, elements.medicationQuantity].forEach(input => {

@@ -7,6 +7,8 @@
   --green: #185b4a;
   --green-soft: #e7f1ed;
   --red: #9c2f2f;
+  --orange: #a64b10;
+  --orange-soft: #fff3e8;
   --shadow: 0 8px 24px rgba(36, 55, 48, 0.08);
 }
 
@@ -120,6 +122,9 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .medication-action .record-button { width: 100%; min-width: 0; }
 .dose-count { margin: 4px 0 0; color: var(--green); font-family: Arial, sans-serif; font-size: 12px; }
 .schedule-label { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 12px; }
+.dose-status { margin: 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; font-weight: 700; }
+.medication-row.dose-due { border-color: var(--orange); background: var(--orange-soft); }
+.medication-row.dose-due .dose-status { color: var(--orange); }
 .record-button {
   min-width: 132px;
   min-height: 48px;
@@ -135,7 +140,8 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .record-button .demo-label { display: block; font-size: 10px; line-height: 1.1; text-transform: lowercase; }
 .record-button.recorded { border-color: #b9ccc4; background: var(--green-soft); color: var(--green); }
 .medication-row.interval-warning .minimum-interval,
-.medication-row.interval-warning .minimum-interval strong { color: var(--red); font-weight: 700; }
+.medication-row.interval-warning .minimum-interval strong,
+.medication-row.interval-warning .dose-status { color: var(--red); font-weight: 700; }
 .medication-row.interval-warning .record-button { border-color: var(--red); background: var(--red); color: white; }
 
 .history-section { margin-top: 30px; }
