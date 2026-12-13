@@ -333,17 +333,28 @@ function doseTimingStatus(medication) {
     isDue: !isAsNeeded && remainingMinutes === 0,
     isTooSoon: remainingMinutes > 0,
     label: remainingMinutes > 0
-      ? `${isAsNeeded ? 'Available again' : 'Due'} in ${remainingIntervalText(remainingMinutes)}`
+      ? availableFromText(latest, intervalHours)
       : isAsNeeded ? 'Available when needed' : 'Due'
   };
 }
 
-function remainingIntervalText(minutes) {
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-  if (hours && remainingMinutes) return `${hours} hr ${remainingMinutes} min`;
-  if (hours) return `${hours} hr`;
-  return `${remainingMinutes} min`;
+function availableFromText(latest, intervalHours) {
+  const latestDoseTime = parseDateTime(latest.date, latest.time);
+  const availableAt = new Date(latestDoseTime.getTime() + intervalHours * 60 * 60 * 1000);
+  const time = availableAt.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  });
+  const availableDate = localDateKey(availableAt);
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  if (availableDate === localDateKey(today)) return `Available from ${time}`;
+  if (availableDate === localDateKey(tomorrow)) return `Available from tomorrow, ${time}`;
+  const date = availableAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return `Available from ${date}, ${time}`;
 }
 
 function updateUserIdentity() {
