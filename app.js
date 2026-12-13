@@ -402,8 +402,8 @@ function render() {
   }));
   if (dateKey === todayKey) {
     medications.sort((a, b) => {
-      const aRank = a.timing.isDue ? 0 : a.medication.schedule === 'as-needed' ? 2 : 1;
-      const bRank = b.timing.isDue ? 0 : b.medication.schedule === 'as-needed' ? 2 : 1;
+      const aRank = a.timing.isDue ? 0 : a.timing.isTooSoon ? 1 : 2;
+      const bRank = b.timing.isDue ? 0 : b.timing.isTooSoon ? 1 : 2;
       return aRank - bRank ||
         (aRank === 1 ? a.timing.remainingMinutes - b.timing.remainingMinutes : 0) ||
         a.originalIndex - b.originalIndex;
