@@ -91,6 +91,10 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 
 .section-heading { justify-content: space-between; margin-bottom: 10px; }
 .section-heading h2 { margin: 0; font-family: Arial, sans-serif; font-size: 14px; text-transform: uppercase; }
+.medication-title-group { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.medication-filters { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.medication-filter { min-height: 30px; border: 0; border-radius: 4px; padding: 0 9px; background: transparent; color: var(--muted); font-family: Arial, sans-serif; font-size: 12px; font-weight: 700; }
+.medication-filter[aria-pressed="true"] { background: var(--green); color: #fff; }
 .text-button {
   border: 0;
   background: transparent;

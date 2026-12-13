@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261213-3">
+  <link rel="stylesheet" href="styles.css?v=20261213-4">
 </head>
 <body>
   <main class="app-shell">
@@ -39,7 +39,13 @@
 
     <section aria-labelledby="medications-heading">
       <div class="section-heading">
-        <h2 id="medications-heading">Medication</h2>
+        <div class="medication-title-group">
+          <h2 id="medications-heading">Medication</h2>
+          <div class="medication-filters" role="group" aria-label="Filter medications by schedule">
+            <button class="medication-filter" type="button" data-medication-filter="regular" aria-pressed="true">Regular</button>
+            <button class="medication-filter" type="button" data-medication-filter="as-needed" aria-pressed="false">As needed</button>
+          </div>
+        </div>
         <button class="text-button" id="add-medication" type="button">+ Add</button>
       </div>
       <div class="medication-list" id="medication-list"></div>
@@ -155,6 +161,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261213-3"></script>
+  <script src="app.js?v=20261213-4"></script>
 </body>
 </html>

@@ -46,10 +46,12 @@ const defaultData = {
 
 let data = loadData(activeStorageKey);
 let selectedDate = new Date();
+let medicationFilter = 'regular';
 
 const elements = {
   appTitle: document.querySelector('#app-title'),
   medicationList: document.querySelector('#medication-list'),
+  medicationFilterButtons: document.querySelectorAll('[data-medication-filter]'),
   historyList: document.querySelector('#history-list'),
   dayName: document.querySelector('#day-name'),
   selectedDate: document.querySelector('#selected-date'),
@@ -394,8 +396,16 @@ function render() {
     .filter(({ timestamp }) => timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now)
     .sort((a, b) => b.timestamp - a.timestamp);
   elements.todayButton.hidden = dateKey === todayKey;
+  elements.medicationFilterButtons.forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.medicationFilter === medicationFilter));
+  });
 
-  const medications = data.medications.map((medication, originalIndex) => ({
+  const visibleMedications = data.medications.filter(medication =>
+    medicationFilter === 'as-needed'
+      ? medication.schedule === 'as-needed'
+      : medication.schedule !== 'as-needed'
+  );
+  const medications = visibleMedications.map((medication, originalIndex) => ({
     medication,
     timing: doseTimingStatus(medication),
     originalIndex
@@ -442,7 +452,9 @@ function render() {
           </div>
         </article>`;
       }).join('')
-    : '<p class="empty-state">No medications added yet.</p>';
+      : data.medications.length
+        ? `<p class="empty-state">No ${medicationFilter === 'as-needed' ? 'as-needed' : 'regular'} medications added yet.</p>`
+        : '<p class="empty-state">No medications added yet.</p>';
 
   elements.historyList.innerHTML = historyDoses.length
     ? historyDoses.map(({ dose }) => {
@@ -487,6 +499,13 @@ function openDoseDialog(medicationId, doseId = '') {
 }
 
 document.querySelector('#add-medication').addEventListener('click', () => openMedicationDialog());
+
+elements.medicationFilterButtons.forEach(button => {
+  button.addEventListener('click', () => {
+    medicationFilter = button.dataset.medicationFilter;
+    render();
+  });
+});
 
 elements.medicationSchedule.addEventListener('change', () => {
   elements.medicationInterval.value = defaultIntervalHours(elements.medicationSchedule.value);
