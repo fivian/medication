@@ -112,6 +112,13 @@ const elements = {
   accountStatus: document.querySelector('#account-status'),
   accountTitle: document.querySelector('#account-title'),
   signOut: document.querySelector('#sign-out'),
+  changePassword: document.querySelector('#change-password'),
+  passwordDialog: document.querySelector('#password-dialog'),
+  passwordForm: document.querySelector('#password-form'),
+  newPassword: document.querySelector('#new-password'),
+  confirmPassword: document.querySelector('#confirm-password'),
+  passwordStatus: document.querySelector('#password-status'),
+  savePassword: document.querySelector('#save-password'),
   signInSubmit: document.querySelector('#sign-in-submit'),
   createAccount: document.querySelector('#create-account'),
   rememberEmail: document.querySelector('#remember-email')
@@ -1125,6 +1132,7 @@ document.querySelector('#account-menu').addEventListener('click', () => {
   elements.accountStatus.textContent = currentUser ? currentUser.email : '';
   elements.accountTitle.textContent = currentUser ? 'Account' : 'Sign in';
   elements.signOut.hidden = !currentUser;
+  elements.changePassword.hidden = !currentUser;
   elements.signInSubmit.hidden = Boolean(currentUser);
   elements.createAccount.hidden = Boolean(currentUser);
   if (!currentUser) window.setTimeout(() => elements.accountEmail.focus(), 0);
@@ -1257,6 +1265,45 @@ elements.accountForm.addEventListener('submit', async event => {
 elements.signOut.addEventListener('click', async () => {
   await supabaseClient.auth.signOut();
   elements.accountDialog.close();
+});
+
+elements.changePassword.addEventListener('click', () => {
+  if (!currentUser || isViewer) return;
+  elements.accountDialog.close();
+  elements.passwordForm.reset();
+  elements.passwordStatus.textContent = '';
+  elements.savePassword.disabled = false;
+  elements.passwordDialog.showModal();
+  elements.newPassword.focus();
+});
+
+document.querySelector('#close-password').addEventListener('click', () => elements.passwordDialog.close());
+
+// Changing the password doesn't end sessions that are already signed in elsewhere, so after
+// changing it, sign out every other device too. This device stays signed in.
+elements.passwordForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!currentUser || isViewer) return;
+  const password = elements.newPassword.value;
+  if (password !== elements.confirmPassword.value) {
+    elements.passwordStatus.textContent = "The two passwords don't match.";
+    return;
+  }
+
+  elements.savePassword.disabled = true;
+  elements.passwordStatus.textContent = 'Changing password...';
+  const { error } = await supabaseClient.auth.updateUser({ password });
+  if (error) {
+    elements.passwordStatus.textContent = `Password not changed: ${error.message}`;
+    elements.savePassword.disabled = false;
+    return;
+  }
+
+  const { error: signOutError } = await supabaseClient.auth.signOut({ scope: 'others' });
+  elements.passwordForm.reset();
+  elements.passwordStatus.textContent = signOutError
+    ? `Password changed, but other devices could not be signed out: ${signOutError.message}`
+    : 'Password changed. All other devices have been signed out.';
 });
 
 function startOwnerSession() {
