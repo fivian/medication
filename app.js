@@ -86,6 +86,7 @@ const elements = {
   menuButton: document.querySelector('#menu-button'),
   todayButton: document.querySelector('#today-button'),
   historyPeriod: document.querySelector('#history-period'),
+  dateHeader: document.querySelector('.date-header'),
   historyNextDay: document.querySelector('#history-next-day'),
   addMedication: document.querySelector('#add-medication'),
   viewerNotice: document.querySelector('#viewer-notice'),
@@ -467,8 +468,19 @@ function escapeHtml(value) {
 }
 
 function formatDateHeading(date) {
-  elements.dayName.textContent = date.toLocaleDateString(undefined, { weekday: 'long' });
-  elements.selectedDate.textContent = date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const relativeDay = localDateKey(date) === localDateKey(new Date())
+    ? 'Today'
+    : localDateKey(date) === localDateKey(yesterday) ? 'Yesterday' : '';
+  const weekday = date.toLocaleDateString(undefined, { weekday: 'long' });
+  const fullDate = date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+
+  // Today and Yesterday: large "Today", with the weekday and date underneath.
+  // Earlier days: weekday above, date as the main line.
+  elements.dateHeader.classList.toggle('is-relative', Boolean(relativeDay));
+  elements.dayName.textContent = relativeDay || weekday;
+  elements.selectedDate.textContent = relativeDay ? `${weekday} ${fullDate}` : fullDate;
 }
 
 function dosesForDate(dateKey) {
