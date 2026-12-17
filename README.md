@@ -23,6 +23,29 @@ GitHub Pages can host this application at no cost:
 
 ## Data
 
-Medication and dose records are stored in the browser on the device. Use **Backup** regularly to download a JSON copy, **Restore** to recover it, and **Export CSV** for spreadsheet use.
+Demo records are stored only in the browser on the device. When you sign in, your records are also synced to Supabase. Use **Backup** regularly to download a JSON copy, **Restore** to recover it, and **Export CSV** for spreadsheet use.
 
 Clearing browser data or removing the app can remove local records. Browser storage is not an automatic cloud backup.
+
+## View-only link
+
+You can give someone, such as your health visitor, a private link that lets them see your medications and when you took them, and download a copy. They can't change anything, and they don't need to sign in or know your password.
+
+Anyone who has the link can view your records, so only send it to people you trust. If it gets passed on, make a new link and the old one stops working straight away.
+
+### One-time Supabase setup
+
+1. Open the Supabase project used by this app and choose **SQL Editor**.
+2. Choose **New query**, paste in the whole of [supabase/view-links.sql](supabase/view-links.sql), then choose **Run**.
+
+This also removes the earlier email-invite sharing tables if they were ever created, and makes sure each signed-in user can only read and change their own records.
+
+### Share your records
+
+1. Sign in, open the menu (•••) and choose **Share view-only link**.
+2. Choose **Create link**, then **Copy link**, and send it to the person by email or message.
+3. To stop someone viewing, choose **New link** (the old link stops working, so send the new one to anyone who should keep access) or **Turn off**.
+
+### Viewing
+
+Opening the link shows the records read-only. Viewers can move between days, use **Refresh** to get the latest records, and download them with **Export CSV** or **Backup**. Recording doses, editing, restoring and resetting are not available.

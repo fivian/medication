@@ -77,6 +77,9 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
   text-align: left;
 }
 .menu button:last-child { border-bottom: 0; }
+.menu button[hidden] { display: none; }
+.viewer-notice { margin: 18px 0 0; border-left: 3px solid var(--green); padding: 10px 12px; background: var(--green-soft); font-family: Arial, sans-serif; font-size: 13px; }
+.viewer-notice[hidden] { display: none; }
 
 .date-header {
   justify-content: space-between;
@@ -147,9 +150,16 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .medication-row.interval-warning .minimum-interval strong,
 .medication-row.interval-warning .dose-status { color: var(--red); font-weight: 700; }
 .medication-row.interval-warning .record-button { border-color: var(--red); background: var(--red); color: white; }
+.record-button:disabled,
+.medication-row.interval-warning .record-button:disabled { border-color: #c9cfcc; background: #e6e9e7; color: #7a827e; cursor: not-allowed; }
+.medication-footer.view-only { grid-template-columns: minmax(0, 1fr); }
 
 .history-section { margin-top: 30px; }
 .history-period { margin: 0 auto 0 8px; color: var(--muted); font-family: Arial, sans-serif; font-size: 11px; }
+.history-date-nav { display: flex; align-items: center; gap: 2px; }
+.history-date-nav .icon-button { width: 36px; height: 36px; font-size: 22px; }
+.icon-button:disabled { color: #b9c0bc; background: transparent; cursor: not-allowed; }
+.history-row.view-only { grid-template-columns: 112px minmax(0, 1fr); }
 .history-row {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr) 44px;
@@ -218,6 +228,9 @@ dialog .remember-label { display: flex; align-items: center; gap: 8px; min-heigh
 .password-toggle[aria-pressed="true"] .eye-open { display: none; }
 .password-toggle[aria-pressed="true"] .eye-off { display: block; }
 dialog .remember-label input { width: 18px; height: 18px; margin: 0; }
+.dialog-help { margin: 12px 0 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; line-height: 1.45; }
+#view-link-dialog label { display: block; margin-top: 16px; }
+#view-link-dialog [hidden] { display: none; }
 .account-status { min-height: 18px; margin: 12px 0 0; color: var(--muted); font-family: Arial, sans-serif; font-size: 13px; }
 .dialog-heading { justify-content: space-between; }
 .dialog-heading h2 { margin: 0; font-size: 21px; }
@@ -257,4 +270,5 @@ dialog input {
   .history-section { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .medication-footer { grid-template-columns: minmax(0, 1fr) minmax(112px, 132px); }
   .form-grid { grid-template-columns: 1fr; }
+  .medication-footer.view-only { grid-template-columns: minmax(0, 1fr); }
 }

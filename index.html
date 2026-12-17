@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261213-7">
+  <link rel="stylesheet" href="styles.css?v=20261217-2">
 </head>
 <body>
   <main class="app-shell">
@@ -20,6 +20,8 @@
       </button>
       <div class="menu" id="menu" hidden>
         <button id="account-menu" type="button" onclick="document.querySelector('#account-dialog').showModal()">Sign in</button>
+        <button id="view-link-menu" type="button" hidden>Share view-only link</button>
+        <button id="leave-viewer" type="button" hidden>Leave shared view</button>
         <button id="sync-now" type="button">Sync now</button>
         <button id="export-csv" type="button">Export CSV</button>
         <button id="reset-data" type="button">Reset all data</button>
@@ -27,6 +29,8 @@
         <button id="restore" type="button">Restore</button>
       </div>
     </header>
+
+    <p class="viewer-notice" id="viewer-notice" role="status" hidden>View only. You can look at and download these records, but you can't change them.</p>
 
     <section class="date-header">
       <button class="icon-button" id="previous-day" type="button" aria-label="Previous day">‹</button>
@@ -54,8 +58,12 @@
     <section class="history-section" aria-labelledby="history-heading">
       <div class="section-heading">
         <h2 id="history-heading">History</h2>
-        <p class="history-period">Past 24 hours</p>
-        <button class="text-button" id="today-button" type="button" hidden>Today</button>
+        <p class="history-period" id="history-period">Past 24 hours</p>
+        <div class="history-date-nav">
+          <button class="icon-button" id="history-previous-day" type="button" aria-label="Previous day in history">‹</button>
+          <button class="text-button" id="today-button" type="button" hidden>Today</button>
+          <button class="icon-button" id="history-next-day" type="button" aria-label="Next day in history">›</button>
+        </div>
       </div>
       <div class="history-list" id="history-list"></div>
     </section>
@@ -159,8 +167,31 @@
     </form>
   </dialog>
 
+  <dialog id="view-link-dialog">
+    <div class="dialog-heading">
+      <h2>View-only link</h2>
+      <button class="icon-button" id="close-view-link" type="button" aria-label="Close">×</button>
+    </div>
+    <p class="dialog-help">Anyone you give this link to can see your medications and when you took them, and download a copy. They can't change anything, and they don't need to sign in.</p>
+    <p class="dialog-help">Only share it with people you trust, such as your health visitor. If it gets passed on, choose <strong>New link</strong> and the old one stops working straight away.</p>
+    <div id="view-link-active" hidden>
+      <label>Your link
+        <input id="view-link-url" type="text" readonly>
+      </label>
+      <div class="dialog-actions">
+        <button class="danger-button" id="turn-off-view-link" type="button">Turn off</button>
+        <button class="text-button" id="new-view-link" type="button">New link</button>
+        <button class="primary-button" id="copy-view-link" type="button">Copy link</button>
+      </div>
+    </div>
+    <div class="dialog-actions" id="view-link-inactive" hidden>
+      <button class="primary-button" id="create-view-link" type="button">Create link</button>
+    </div>
+    <p id="view-link-status" class="account-status" role="status"></p>
+  </dialog>
+
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261213-7"></script>
+  <script src="app.js?v=20261217-2"></script>
 </body>
 </html>

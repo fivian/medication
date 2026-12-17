@@ -15,6 +15,15 @@ let currentUser = null;
 let realtimeChannel = null;
 let activeStorageKey = DEMO_STORAGE_KEY;
 
+// A view-only link looks like https://.../#view=<token>. The token stays in the URL hash so it
+// is never sent to the web server. Viewers are never signed in as the owner: they read the
+// owner's records through the get_shared_medications database function and cannot change them.
+const viewToken = new URLSearchParams(window.location.hash.slice(1)).get('view') || '';
+const isViewer = viewToken.length >= 32;
+let viewerOwnerName = '';
+let viewerLoadFailed = false;
+let viewerLoading = isViewer;
+
 function normalizeMedicationText(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
 }
@@ -44,8 +53,9 @@ const defaultData = {
   doses: []
 };
 
-let data = loadData(activeStorageKey);
+let data = isViewer ? { medications: [], doses: [] } : loadData(activeStorageKey);
 let selectedDate = new Date();
+let historyDate = new Date();
 let medicationFilter = 'regular';
 
 const elements = {
@@ -74,6 +84,21 @@ const elements = {
   menu: document.querySelector('#menu'),
   menuButton: document.querySelector('#menu-button'),
   todayButton: document.querySelector('#today-button'),
+  historyPeriod: document.querySelector('#history-period'),
+  historyNextDay: document.querySelector('#history-next-day'),
+  addMedication: document.querySelector('#add-medication'),
+  viewerNotice: document.querySelector('#viewer-notice'),
+  accountMenu: document.querySelector('#account-menu'),
+  viewLinkMenu: document.querySelector('#view-link-menu'),
+  leaveViewer: document.querySelector('#leave-viewer'),
+  syncNow: document.querySelector('#sync-now'),
+  resetData: document.querySelector('#reset-data'),
+  restore: document.querySelector('#restore'),
+  viewLinkDialog: document.querySelector('#view-link-dialog'),
+  viewLinkActive: document.querySelector('#view-link-active'),
+  viewLinkInactive: document.querySelector('#view-link-inactive'),
+  viewLinkUrl: document.querySelector('#view-link-url'),
+  viewLinkStatus: document.querySelector('#view-link-status'),
   restoreFile: document.querySelector('#restore-file'),
   accountDialog: document.querySelector('#account-dialog'),
   accountForm: document.querySelector('#account-form'),
@@ -117,6 +142,7 @@ function loadData(storageKey) {
 }
 
 function saveData() {
+  if (isViewer) return;
   saveDataLocally();
   syncCloudData();
 }
@@ -134,7 +160,7 @@ function activateUser(user) {
 }
 
 async function syncCloudData() {
-  if (!currentUser) return;
+  if (!currentUser || isViewer) return;
 
   const medications = data.medications.map(medication => ({
     id: medication.id,
@@ -188,7 +214,7 @@ async function syncNow() {
 }
 
 async function loadCloudData() {
-  if (!currentUser) return;
+  if (!currentUser || isViewer) return;
   const userId = currentUser.id;
 
   const [{ data: medications, error: medicationError }, { data: doses, error: doseError }] = await Promise.all([
@@ -254,7 +280,85 @@ async function loadCloudData() {
 }
 
 function saveDataLocally() {
+  if (isViewer) return;
   localStorage.setItem(activeStorageKey, JSON.stringify(data));
+}
+
+async function loadViewerData() {
+  const { data: shared, error } = await supabaseClient.rpc('get_shared_medications', { p_token: viewToken });
+  viewerLoading = false;
+  if (error || !shared) {
+    if (error) console.warn('Could not load shared medication data.', error);
+    viewerLoadFailed = true;
+    data = { medications: [], doses: [] };
+    render();
+    return;
+  }
+
+  viewerLoadFailed = false;
+  viewerOwnerName = String(shared.owner || '');
+  data = {
+    medications: (shared.medications || []).map(medication => ({
+      id: medication.id,
+      name: normalizeMedicationText(medication.name),
+      strength: normalizeMedicationText(medication.strength),
+      quantity: normalizeMedicationText(medication.quantity),
+      schedule: medication.schedule || 'as-needed',
+      intervalHours: medication.interval_hours || null
+    })),
+    doses: (shared.doses || []).map(dose => ({
+      id: dose.id,
+      medicationId: dose.medication_id,
+      date: dose.dose_date,
+      time: dose.dose_time
+    }))
+  };
+  render();
+}
+
+function viewLinkUrl(token) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = `view=${token}`;
+  return url.toString();
+}
+
+function showViewLink(token, status = '') {
+  elements.viewLinkActive.hidden = !token;
+  elements.viewLinkInactive.hidden = Boolean(token);
+  elements.viewLinkUrl.value = token ? viewLinkUrl(token) : '';
+  elements.viewLinkStatus.textContent = status;
+}
+
+function viewLinkErrorText(error) {
+  return `Sharing isn't available yet. Check that supabase/view-links.sql has been run in Supabase. (${error.message})`;
+}
+
+async function loadViewLink() {
+  if (!currentUser) return;
+  elements.viewLinkActive.hidden = true;
+  elements.viewLinkInactive.hidden = true;
+  elements.viewLinkStatus.textContent = 'Loading...';
+  const { data: row, error } = await supabaseClient
+    .from('view_links')
+    .select('token')
+    .eq('owner_user_id', currentUser.id)
+    .maybeSingle();
+  if (error) {
+    elements.viewLinkStatus.textContent = viewLinkErrorText(error);
+    return;
+  }
+  showViewLink(row?.token || '');
+}
+
+async function createViewLink(status) {
+  elements.viewLinkStatus.textContent = 'Creating link...';
+  const { data: token, error } = await supabaseClient.rpc('create_view_link');
+  if (error || !token) {
+    elements.viewLinkStatus.textContent = error ? viewLinkErrorText(error) : 'Could not create a link.';
+    return;
+  }
+  showViewLink(token, status);
 }
 
 function localDateKey(date) {
@@ -358,6 +462,10 @@ function availableFromText(latest, intervalHours) {
 }
 
 function updateUserIdentity() {
+  if (isViewer) {
+    elements.appTitle.textContent = viewerOwnerName ? `Medication - ${viewerOwnerName}` : 'Medication';
+    return;
+  }
   const savedUsername = currentUser
     ? localStorage.getItem(`${USERNAME_STORAGE_PREFIX}${currentUser.id}`)
     : '';
@@ -398,15 +506,31 @@ function lastTakenText(medicationId) {
 
 function render() {
   updateUserIdentity();
+  elements.viewerNotice.hidden = !isViewer;
+  elements.addMedication.hidden = isViewer;
+  elements.accountMenu.hidden = isViewer;
+  elements.viewLinkMenu.hidden = isViewer;
+  elements.leaveViewer.hidden = !isViewer;
+  elements.syncNow.textContent = isViewer ? 'Refresh' : 'Sync now';
+  elements.resetData.hidden = isViewer;
+  elements.restore.hidden = isViewer;
+
   const dateKey = localDateKey(selectedDate);
   formatDateHeading(selectedDate);
   const todayKey = localDateKey(new Date());
   const now = Date.now();
+  const historyDateKey = localDateKey(historyDate);
+  const historyIsToday = historyDateKey === todayKey;
   const historyDoses = data.doses
     .map(dose => ({ dose, timestamp: parseDateTime(dose.date, dose.time).getTime() }))
-    .filter(({ timestamp }) => timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now)
+    .filter(({ dose, timestamp }) => historyIsToday
+      ? timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now
+      : dose.date === historyDateKey)
     .sort((a, b) => b.timestamp - a.timestamp);
-  elements.todayButton.hidden = dateKey === todayKey;
+  const historyDateLabel = historyDate.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  elements.historyPeriod.textContent = historyIsToday ? 'Past 24 hours' : historyDateLabel;
+  elements.historyNextDay.disabled = historyIsToday;
+  elements.todayButton.hidden = dateKey === todayKey && historyIsToday;
   elements.medicationFilterButtons.forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.medicationFilter === medicationFilter));
   });
@@ -447,9 +571,11 @@ function render() {
 
         return `<article class="medication-row${doseDue ? ' dose-due' : ''}${intervalWarning ? ' interval-warning' : ''}">
           <div class="medication-heading">
-            <h3><button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button></h3>
+            <h3>${isViewer
+              ? escapeHtml(medication.name)
+              : `<button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button>`}</h3>
           </div>
-          <div class="medication-footer">
+          <div class="medication-footer${isViewer ? ' view-only' : ''}">
             <div class="medication-info">
             ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
@@ -459,14 +585,18 @@ function render() {
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
-            <div class="medication-action">
-              <button class="record-button${recorded ? ' recorded' : ''}${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}" aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
+            ${isViewer ? '' : `<div class="medication-action">
+              <button class="record-button${recorded ? ' recorded' : ''}${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
                 Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
               </button>
-            </div>
+            </div>`}
           </div>
         </article>`;
       }).join('')
+      : viewerLoading
+        ? '<p class="empty-state">Loading shared records...</p>'
+      : viewerLoadFailed
+        ? '<p class="empty-state">This view-only link isn\'t working. It may have been turned off or replaced with a new one. Ask the person who shared it for a new link.</p>'
       : data.medications.length
         ? `<p class="empty-state">No ${medicationFilter === 'as-needed' ? 'as-needed' : 'regular'} medications added yet.</p>`
         : '<p class="empty-state">No medications added yet.</p>';
@@ -478,13 +608,15 @@ function render() {
         const doseDateTime = parseDateTime(dose.date, dose.time);
         const displayDate = doseDateTime.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
         const displayTime = doseDateTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-        return `<article class="history-row">
+        return `<article class="history-row${isViewer ? ' view-only' : ''}">
           <time datetime="${escapeHtml(`${dose.date}T${dose.time}`)}">${escapeHtml(`${displayDate} ${displayTime}`)}</time>
           <p>${escapeHtml(medicationName(dose.medicationId))}${details ? `<small>${escapeHtml(details)}</small>` : ''}</p>
-          <button type="button" data-edit-dose="${dose.id}" aria-label="Edit or delete entry">•••</button>
+          ${isViewer ? '' : `<button type="button" data-edit-dose="${dose.id}" aria-label="Edit or delete entry">•••</button>`}
         </article>`;
       }).join('')
-    : '<p class="empty-state">No medication recorded in the past 24 hours.</p>';
+    : `<p class="empty-state">${historyIsToday
+        ? 'No medication recorded in the past 24 hours.'
+        : `No medication recorded on ${escapeHtml(historyDateLabel)}.`}</p>`;
 }
 
 function openMedicationDialog(medicationId = '') {
@@ -513,7 +645,9 @@ function openDoseDialog(medicationId, doseId = '') {
   elements.doseDialog.showModal();
 }
 
-document.querySelector('#add-medication').addEventListener('click', () => openMedicationDialog());
+elements.addMedication.addEventListener('click', () => {
+  if (!isViewer) openMedicationDialog();
+});
 
 elements.medicationFilterButtons.forEach(button => {
   button.addEventListener('click', () => {
@@ -569,14 +703,16 @@ elements.deleteMedication.addEventListener('click', () => {
 });
 
 elements.medicationList.addEventListener('click', event => {
+  if (isViewer) return;
   const editButton = event.target.closest('[data-edit-medication]');
   if (editButton) openMedicationDialog(editButton.dataset.editMedication);
 
   const recordButton = event.target.closest('[data-record]');
-  if (recordButton) {
+  if (recordButton && !recordButton.disabled) {
     const medicationId = recordButton.dataset.record;
-    const dateKey = localDateKey(selectedDate);
     const now = new Date();
+    const dateKey = localDateKey(now);
+    if (localDateKey(selectedDate) !== dateKey) return;
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     data.doses.push({ id: crypto.randomUUID(), medicationId, date: dateKey, time });
@@ -586,6 +722,7 @@ elements.medicationList.addEventListener('click', event => {
 });
 
 elements.historyList.addEventListener('click', event => {
+  if (isViewer) return;
   const button = event.target.closest('[data-edit-dose]');
   if (!button) return;
   const dose = data.doses.find(item => item.id === button.dataset.editDose);
@@ -633,7 +770,23 @@ document.querySelector('#next-day').addEventListener('click', () => {
     render();
   }
 });
-elements.todayButton.addEventListener('click', () => { selectedDate = new Date(); render(); });
+elements.todayButton.addEventListener('click', () => {
+  selectedDate = new Date();
+  historyDate = new Date();
+  render();
+});
+document.querySelector('#history-previous-day').addEventListener('click', () => {
+  historyDate.setDate(historyDate.getDate() - 1);
+  render();
+});
+elements.historyNextDay.addEventListener('click', () => {
+  const next = new Date(historyDate);
+  next.setDate(next.getDate() + 1);
+  if (localDateKey(next) <= localDateKey(new Date())) {
+    historyDate = next;
+    render();
+  }
+});
 
 document.querySelector('#history-nav').addEventListener('click', () => {
   document.querySelector('.history-section').scrollIntoView({ behavior: 'smooth' });
@@ -660,13 +813,15 @@ document.querySelector('#export-csv').addEventListener('click', () => {
   downloadFile(csv, `medication-record-${localDateKey(new Date())}.csv`, 'text/csv;charset=utf-8');
 });
 
-document.querySelector('#sync-now').addEventListener('click', async () => {
+elements.syncNow.addEventListener('click', async () => {
   elements.menu.hidden = true;
   elements.menuButton.setAttribute('aria-expanded', 'false');
-  await syncNow();
+  if (isViewer) await loadViewerData();
+  else await syncNow();
 });
 
-document.querySelector('#reset-data').addEventListener('click', async () => {
+elements.resetData.addEventListener('click', async () => {
+  if (isViewer) return;
   if (!confirm('Delete all medications and dose history from this device and the cloud? This cannot be undone.')) return;
   if (currentUser) {
     await supabaseClient.from('doses').delete().eq('user_id', currentUser.id);
@@ -684,14 +839,14 @@ document.querySelector('#backup').addEventListener('click', () => {
   downloadFile(JSON.stringify(data, null, 2), `medication-backup-${localDateKey(new Date())}.json`, 'application/json');
 });
 
-document.querySelector('#restore').addEventListener('click', () => {
+elements.restore.addEventListener('click', () => {
   elements.menu.hidden = true;
-  elements.restoreFile.click();
+  if (!isViewer) elements.restoreFile.click();
 });
 
 elements.restoreFile.addEventListener('change', async () => {
   const file = elements.restoreFile.files[0];
-  if (!file) return;
+  if (!file || isViewer) return;
   try {
     const restored = JSON.parse(await file.text());
     if (!Array.isArray(restored.medications) || !Array.isArray(restored.doses)) throw new Error('Invalid backup');
@@ -747,6 +902,50 @@ document.querySelector('#account-menu').addEventListener('click', () => {
 });
 
 document.querySelector('#close-account').addEventListener('click', () => elements.accountDialog.close());
+
+elements.viewLinkMenu.addEventListener('click', async () => {
+  elements.menu.hidden = true;
+  elements.menuButton.setAttribute('aria-expanded', 'false');
+  if (isViewer) return;
+  if (!currentUser) {
+    // Opens and resets the sign-in dialog, the same as choosing "Sign in" from the menu.
+    document.querySelector('#account-menu').click();
+    elements.accountStatus.textContent = 'Sign in first. A view-only link shares the records saved to your account.';
+    return;
+  }
+  elements.viewLinkDialog.showModal();
+  await loadViewLink();
+});
+document.querySelector('#close-view-link').addEventListener('click', () => elements.viewLinkDialog.close());
+document.querySelector('#create-view-link').addEventListener('click', () =>
+  createViewLink('Link created. Copy it and send it to the people who should be able to view your records.'));
+document.querySelector('#new-view-link').addEventListener('click', async () => {
+  if (!confirm('Make a new link? The current link will stop working, so anyone who should still have access will need the new one.')) return;
+  await createViewLink('New link created. The old link no longer works.');
+});
+document.querySelector('#turn-off-view-link').addEventListener('click', async () => {
+  if (!currentUser) return;
+  if (!confirm('Turn off your view-only link? Nobody will be able to use it to see your records.')) return;
+  const { error } = await supabaseClient.from('view_links').delete().eq('owner_user_id', currentUser.id);
+  if (error) {
+    elements.viewLinkStatus.textContent = viewLinkErrorText(error);
+    return;
+  }
+  showViewLink('', 'Link turned off. Nobody can view your records with it now.');
+});
+document.querySelector('#copy-view-link').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(elements.viewLinkUrl.value);
+    elements.viewLinkStatus.textContent = 'Link copied.';
+  } catch {
+    elements.viewLinkUrl.select();
+    elements.viewLinkStatus.textContent = 'Select the link above and copy it.';
+  }
+});
+
+elements.leaveViewer.addEventListener('click', () => {
+  window.location.replace(window.location.pathname);
+});
 
 document.querySelector('#password-toggle').addEventListener('click', event => {
   const passwordInput = document.querySelector('#account-password');
@@ -831,26 +1030,45 @@ elements.signOut.addEventListener('click', async () => {
   elements.accountDialog.close();
 });
 
-supabaseClient.auth.onAuthStateChange(async (_event, session) => {
-  activateUser(session?.user || null);
-  if (currentUser) {
-    await loadCloudData();
-    elements.accountDialog.close();
-    if (!realtimeChannel) {
-      realtimeChannel = supabaseClient.channel('medication-sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => loadCloudData())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'doses' }, () => loadCloudData())
-        .subscribe();
+function startOwnerSession() {
+  supabaseClient.auth.onAuthStateChange(async (_event, session) => {
+    activateUser(session?.user || null);
+    if (currentUser) {
+      await loadCloudData();
+      elements.accountDialog.close();
+      if (!realtimeChannel) {
+        realtimeChannel = supabaseClient.channel('medication-sync')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'medications' }, () => loadCloudData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'doses' }, () => loadCloudData())
+          .subscribe();
+      }
+    } else if (realtimeChannel) {
+      await supabaseClient.removeChannel(realtimeChannel);
+      realtimeChannel = null;
     }
-  } else if (realtimeChannel) {
-    await supabaseClient.removeChannel(realtimeChannel);
-    realtimeChannel = null;
-  }
-});
+  });
 
-supabaseClient.auth.getSession().then(({ data }) => {
-  activateUser(data.session?.user || null);
-  if (currentUser) loadCloudData();
+  supabaseClient.auth.getSession().then(({ data }) => {
+    activateUser(data.session?.user || null);
+    if (currentUser) loadCloudData();
+  });
+}
+
+if (isViewer) {
+  // Viewers never use the signed-in session or local storage, so the owner's records
+  // cannot be mixed into (or overwrite) anything on the viewer's device.
+  loadViewerData();
+  setInterval(loadViewerData, 5 * 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') loadViewerData();
+  });
+} else {
+  startOwnerSession();
+}
+
+window.addEventListener('hashchange', () => {
+  const nextToken = new URLSearchParams(window.location.hash.slice(1)).get('view') || '';
+  if (nextToken && nextToken !== viewToken) window.location.reload();
 });
 
 render();
