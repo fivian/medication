@@ -9,6 +9,7 @@
   --colour-bad-soft: #f2c3c5;    /* Outline of Delete / Turn off buttons */
   --colour-warn: #a64b10;        /* Regular medication due now: card outline and text */
   --colour-warn-soft: #fff3e8;   /* Regular medication due now: card background */
+  --colour-early: #e8590c;       /* Regular medication OK to take early (within 2 hours of due): Administer button and text */
 
   /* Brand colours */
   --colour-brand: #185b4a;       /* Links, Save buttons, selected filter, history times */
@@ -175,8 +176,11 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .medication-row.interval-warning .minimum-interval strong,
 .medication-row.interval-warning .dose-status { color: var(--colour-bad); font-weight: 700; }
 .medication-row.interval-warning .record-button { border-color: var(--colour-bad); background: var(--colour-bad); color: var(--colour-on-button); }
+.medication-row.dose-early .dose-status { color: var(--colour-early); }
+.medication-row.dose-early .record-button { border-color: var(--colour-early); background: var(--colour-early); color: var(--colour-on-button); }
 .record-button:disabled,
-.medication-row.interval-warning .record-button:disabled { border-color: var(--colour-disabled-border); background: var(--colour-disabled); color: var(--colour-disabled-text); cursor: not-allowed; }
+.medication-row.interval-warning .record-button:disabled,
+.medication-row.dose-early .record-button:disabled { border-color: var(--colour-disabled-border); background: var(--colour-disabled); color: var(--colour-disabled-text); cursor: not-allowed; }
 .medication-footer.view-only { grid-template-columns: minmax(0, 1fr); }
 
 .history-section { margin-top: 30px; }

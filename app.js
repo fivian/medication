@@ -2,6 +2,8 @@ const DEMO_STORAGE_KEY = 'medication-record-demo-v1';
 const USER_STORAGE_PREFIX = 'medication-record-user-v1:';
 const USERNAME_STORAGE_PREFIX = 'medication-record-username-v1:';
 const SYNC_STATE_PREFIX = 'medication-record-sync-v1:';
+// How many hours before it is due a regular medication can be taken (orange Administer button).
+const EARLY_WINDOW_HOURS = 2;
 const SUPABASE_URL = 'https://vneljdtfhdkiweczghhx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2CqhAakign0_M8bcPpV8tA_ASmr1C_1';
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -518,8 +520,8 @@ function latestDose(medicationId) {
 }
 
 function defaultIntervalHours(schedule) {
-  if (schedule === 'once-daily') return 20;
-  if (schedule === 'morning-evening') return 10;
+  if (schedule === 'once-daily') return 24;
+  if (schedule === 'morning-evening') return 12;
   if (schedule === 'interval') return 4;
   return 1;
 }
@@ -540,27 +542,42 @@ function doseTimingStatus(medication) {
       intervalHours,
       remainingMinutes: 0,
       isDue: !isAsNeeded,
+      isEarly: false,
       isTooSoon: false,
       label: isAsNeeded ? 'Available when needed' : 'Due'
     };
   }
 
-  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
+  const latestDoseTime = parseDateTime(latest.date, latest.time);
+  const dueAt = new Date(latestDoseTime.getTime() + intervalHours * 60 * 60 * 1000);
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - latestDoseTime.getTime()) / 60000));
   const remainingMinutes = Math.max(0, Math.ceil(intervalHours * 60 - elapsedMinutes));
+  // Regular medications can be taken up to EARLY_WINDOW_HOURS before they are due, because
+  // waking and bed times vary. As-needed intervals are a safety minimum, so they never can.
+  const isEarly = !isAsNeeded && remainingMinutes > 0 && remainingMinutes <= EARLY_WINDOW_HOURS * 60;
+  const isTooSoon = remainingMinutes > 0 && !isEarly;
+
+  let label;
+  if (remainingMinutes === 0) label = isAsNeeded ? 'Available when needed' : 'Due';
+  else if (isAsNeeded) label = `Available from ${whenText(dueAt)}`;
+  else if (isEarly) label = `Due ${whenText(dueAt)} · OK to take now`;
+  else {
+    const earlyAt = new Date(dueAt.getTime() - EARLY_WINDOW_HOURS * 60 * 60 * 1000);
+    label = `Due ${whenText(dueAt)} · can take from ${whenText(earlyAt)}`;
+  }
+
   return {
     intervalHours,
     remainingMinutes,
     isDue: !isAsNeeded && remainingMinutes === 0,
-    isTooSoon: remainingMinutes > 0,
-    label: remainingMinutes > 0
-      ? availableFromText(latest, intervalHours)
-      : isAsNeeded ? 'Available when needed' : 'Due'
+    isEarly,
+    isTooSoon,
+    label
   };
 }
 
-function availableFromText(latest, intervalHours) {
-  const latestDoseTime = parseDateTime(latest.date, latest.time);
-  const availableAt = new Date(latestDoseTime.getTime() + intervalHours * 60 * 60 * 1000);
+// "14:00", "tomorrow, 14:00" or "18 Dec, 14:00".
+function whenText(availableAt) {
   const time = availableAt.toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
@@ -571,10 +588,10 @@ function availableFromText(latest, intervalHours) {
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  if (availableDate === localDateKey(today)) return `Available from ${time}`;
-  if (availableDate === localDateKey(tomorrow)) return `Available from tomorrow, ${time}`;
+  if (availableDate === localDateKey(today)) return time;
+  if (availableDate === localDateKey(tomorrow)) return `tomorrow, ${time}`;
   const date = availableAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  return `Available from ${date}, ${time}`;
+  return `${date}, ${time}`;
 }
 
 function updateUserIdentity() {
@@ -663,14 +680,14 @@ function render() {
   }));
   if (dateKey === todayKey) {
     medications.sort((a, b) => {
-      const aRank = medicationFilter === 'as-needed'
-        ? a.timing.isTooSoon ? 1 : 0
-        : a.timing.isDue ? 0 : a.timing.isTooSoon ? 1 : 2;
-      const bRank = medicationFilter === 'as-needed'
-        ? b.timing.isTooSoon ? 1 : 0
-        : b.timing.isDue ? 0 : b.timing.isTooSoon ? 1 : 2;
+      // Regular: due, then OK to take early, then too soon (soonest first), then the rest.
+      const rank = timing => medicationFilter === 'as-needed'
+        ? timing.isTooSoon ? 1 : 0
+        : timing.isDue ? 0 : timing.isEarly ? 1 : timing.isTooSoon ? 2 : 3;
+      const aRank = rank(a.timing);
+      const bRank = rank(b.timing);
       return aRank - bRank ||
-        (aRank === 1 ? a.timing.remainingMinutes - b.timing.remainingMinutes : 0) ||
+        (a.timing.remainingMinutes - b.timing.remainingMinutes) ||
         a.originalIndex - b.originalIndex;
     });
   }
@@ -680,11 +697,13 @@ function render() {
         const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
         const intervalWarning = dateKey === todayKey && timing.isTooSoon;
         const doseDue = dateKey === todayKey && timing.isDue;
+        const doseEarly = dateKey === todayKey && timing.isEarly;
+        const isRegular = medication.schedule !== 'as-needed';
         const lastTaken = dateKey === todayKey
           ? elapsedSinceDose(medication.id)
           : medicationDoses.at(-1)?.time || lastTakenText(medication.id);
 
-        return `<article class="medication-row${doseDue ? ' dose-due' : ''}${intervalWarning ? ' interval-warning' : ''}">
+        return `<article class="medication-row${doseDue ? ' dose-due' : ''}${doseEarly ? ' dose-early' : ''}${intervalWarning ? ' interval-warning' : ''}">
           <div class="medication-heading">
             <h3>${isViewer
               ? escapeHtml(medication.name)
@@ -696,12 +715,12 @@ function render() {
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
               <p class="schedule-label">${escapeHtml(scheduleLabel(medication))}</p>
               <p class="dose-status${doseDue ? ' due' : ''}${intervalWarning ? ' interval-warning' : ''}">${escapeHtml(timing.label)}</p>
-              <p class="minimum-interval">Min. time between doses: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
+              <p class="minimum-interval">${isRegular ? 'Time between doses' : 'Min. time between doses'}: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
             ${isViewer ? '' : `<div class="medication-action">
-              <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
+              <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${doseEarly ? ', due soon' : ''}${currentUser ? '' : ', demo'}">
                 Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
               </button>
             </div>`}

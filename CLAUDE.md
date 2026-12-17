@@ -52,4 +52,4 @@ All logic lives in `app.js` as top-level functions and module-level mutable stat
 
 ### Other features
 
-Backup/Restore (JSON), Export CSV, a Regular / As-needed filter, separate date navigation for the medication list (`selectedDate`) and History (`historyDate`; today shows the past 24 hours, earlier days show that calendar day), Administer only enabled for today, and dose timing helpers (`doseTimingStatus`, `availableFromText`) that compute when an interval-based medication is next due or available.
+Backup/Restore (JSON), Export CSV, a Regular / As-needed filter, separate date navigation for the medication list (`selectedDate`) and History (`historyDate`; today shows the past 24 hours, earlier days show that calendar day), Administer only enabled for today, and dose timing helpers (`doseTimingStatus`, `whenText`) that compute when a medication is next due or available. For regular medications the interval is the target time between doses and they can be taken up to `EARLY_WINDOW_HOURS` (2) early (orange Administer button); for as-needed medications the interval is a safety minimum with no early window (red button until it has passed).
