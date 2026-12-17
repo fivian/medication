@@ -170,6 +170,13 @@ function activateUser(user) {
 //   instead of being uploaded again.
 // - pending*Deletes: records deleted on this device that still need deleting in the cloud
 //   (kept until the cloud delete succeeds, e.g. after being offline).
+// Each medication and dose keeps updatedAt: when it was last created or changed (not when it
+// was last uploaded). When this device and the cloud disagree, the more recent change wins.
+function changedTime(isoTime) {
+  const time = Date.parse(isoTime || '');
+  return Number.isFinite(time) ? time : 0;
+}
+
 function syncStateKey() {
   return currentUser ? `${SYNC_STATE_PREFIX}${currentUser.id}` : '';
 }
@@ -228,8 +235,8 @@ async function performCloudSync() {
     { data: cloudDoses, error: doseError },
     { data: deletedRecords, error: deletedError }
   ] = await Promise.all([
-    supabaseClient.from('medications').select('id').eq('user_id', userId),
-    supabaseClient.from('doses').select('id').eq('user_id', userId),
+    supabaseClient.from('medications').select('id, updated_at').eq('user_id', userId),
+    supabaseClient.from('doses').select('id, updated_at').eq('user_id', userId),
     supabaseClient.from('deleted_records').select('table_name, record_id').eq('user_id', userId)
   ]);
   if (currentUser?.id !== userId) return;
@@ -241,6 +248,8 @@ async function performCloudSync() {
   if (deletedError) console.warn('Could not check deleted records.', deletedError);
   const cloudMedicationIds = new Set(cloudMedications.map(row => row.id));
   const cloudDoseIds = new Set(cloudDoses.map(row => row.id));
+  const cloudMedicationChanged = new Map(cloudMedications.map(row => [row.id, changedTime(row.updated_at)]));
+  const cloudDoseChanged = new Map(cloudDoses.map(row => [row.id, changedTime(row.updated_at)]));
   const deletedMedicationIds = new Set((deletedRecords || [])
     .filter(row => row.table_name === 'medications').map(row => row.record_id));
   const deletedDoseIds = new Set((deletedRecords || [])
@@ -266,25 +275,33 @@ async function performCloudSync() {
     render();
   }
 
-  // 4. Upload everything this device has. Upserting never deletes anything in the cloud.
-  const medications = data.medications.map(medication => ({
-    id: medication.id,
-    user_id: currentUser.id,
-    name: normalizeMedicationText(medication.name),
-    strength: normalizeMedicationText(medication.strength),
-    quantity: normalizeMedicationText(medication.quantity),
-    schedule: medication.schedule || 'as-needed',
-    interval_hours: Number(medication.intervalHours) || null,
-    updated_at: new Date().toISOString()
-  }));
-  const doses = data.doses.map(dose => ({
-    id: dose.id,
-    user_id: currentUser.id,
-    medication_id: dose.medicationId,
-    dose_date: dose.date,
-    dose_time: dose.time,
-    updated_at: new Date().toISOString()
-  }));
+  // 4. Upload records that are new, or that were changed on this device more recently than
+  //    the cloud copy. Uploading everything would let a device with an out-of-date copy
+  //    overwrite changes made elsewhere. Upserting never deletes anything in the cloud.
+  const needsUpload = (record, cloudChanged) =>
+    !cloudChanged.has(record.id) || changedTime(record.updatedAt) > cloudChanged.get(record.id);
+  const medications = data.medications
+    .filter(medication => needsUpload(medication, cloudMedicationChanged))
+    .map(medication => ({
+      id: medication.id,
+      user_id: currentUser.id,
+      name: normalizeMedicationText(medication.name),
+      strength: normalizeMedicationText(medication.strength),
+      quantity: normalizeMedicationText(medication.quantity),
+      schedule: medication.schedule || 'as-needed',
+      interval_hours: Number(medication.intervalHours) || null,
+      updated_at: medication.updatedAt || new Date().toISOString()
+    }));
+  const doses = data.doses
+    .filter(dose => needsUpload(dose, cloudDoseChanged))
+    .map(dose => ({
+      id: dose.id,
+      user_id: currentUser.id,
+      medication_id: dose.medicationId,
+      dose_date: dose.date,
+      dose_time: dose.time,
+      updated_at: dose.updatedAt || new Date().toISOString()
+    }));
 
   if (medications.length) {
     const { error } = await supabaseClient.from('medications').upsert(medications);
@@ -352,26 +369,34 @@ async function loadCloudData() {
 
   if (cloudMedications.length || (doses || []).length) {
     const mergedMedications = new Map(data.medications.map(medication => [medication.id, medication]));
+    // Keep this device's copy if it was changed more recently than the cloud copy
+    // (e.g. edited here and not uploaded yet).
+    const localIsNewer = (local, cloudRow) =>
+      local && changedTime(local.updatedAt) > changedTime(cloudRow.updated_at);
     for (const medication of cloudMedications) {
       if (pendingMedicationIds.has(medication.id)) continue;
+      if (localIsNewer(mergedMedications.get(medication.id), medication)) continue;
       mergedMedications.set(medication.id, {
         id: medication.id,
         name: normalizeMedicationText(medication.name),
         strength: normalizeMedicationText(medication.strength),
         quantity: normalizeMedicationText(medication.quantity),
         schedule: medication.schedule || 'as-needed',
-        intervalHours: medication.interval_hours || null
+        intervalHours: medication.interval_hours || null,
+        updatedAt: medication.updated_at || null
       });
     }
 
     const mergedDoses = new Map(data.doses.map(dose => [dose.id, dose]));
     for (const dose of doses || []) {
       if (pendingDoseIds.has(dose.id)) continue;
+      if (localIsNewer(mergedDoses.get(dose.id), dose)) continue;
       mergedDoses.set(dose.id, {
         id: dose.id,
         medicationId: dose.medication_id,
         date: dose.dose_date,
-        time: dose.dose_time
+        time: dose.dose_time,
+        updatedAt: dose.updated_at || null
       });
     }
 
@@ -870,7 +895,8 @@ elements.medicationForm.addEventListener('submit', event => {
     strength: normalizeMedicationText(elements.medicationStrength.value),
     quantity: normalizeMedicationText(elements.medicationQuantity.value),
     schedule: elements.medicationSchedule.value,
-    intervalHours: elements.medicationInterval.value ? Number(elements.medicationInterval.value) : null
+    intervalHours: elements.medicationInterval.value ? Number(elements.medicationInterval.value) : null,
+    updatedAt: new Date().toISOString()
   };
   if (!medication.name) return;
 
@@ -913,7 +939,7 @@ elements.medicationList.addEventListener('click', event => {
     if (localDateKey(selectedDate) !== dateKey) return;
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    data.doses.push({ id: crypto.randomUUID(), medicationId, date: dateKey, time });
+    data.doses.push({ id: crypto.randomUUID(), medicationId, date: dateKey, time, updatedAt: now.toISOString() });
     saveData();
     render();
   }
@@ -934,7 +960,8 @@ elements.doseForm.addEventListener('submit', event => {
     id: id || crypto.randomUUID(),
     medicationId: elements.doseForm.dataset.medicationId,
     date: elements.doseDate.value,
-    time: elements.doseTime.value
+    time: elements.doseTime.value,
+    updatedAt: new Date().toISOString()
   };
 
   if (id) {
@@ -1050,6 +1077,8 @@ elements.restoreFile.addEventListener('change', async () => {
     const restored = JSON.parse(await file.text());
     if (!Array.isArray(restored.medications) || !Array.isArray(restored.doses)) throw new Error('Invalid backup');
     if (!confirm('Restore this backup? It will replace the current medication data.')) return;
+    // Restored records count as changed now, so they replace the cloud copies.
+    const restoredAt = new Date().toISOString();
     data = {
       medications: restored.medications.map(medication => ({
         id: medication.id,
@@ -1057,9 +1086,10 @@ elements.restoreFile.addEventListener('change', async () => {
         strength: normalizeMedicationText(medication.strength),
         quantity: normalizeMedicationText(medication.quantity),
         schedule: medication.schedule || 'as-needed',
-        intervalHours: medication.intervalHours || null
+        intervalHours: medication.intervalHours || null,
+        updatedAt: restoredAt
       })),
-      doses: restored.doses
+      doses: restored.doses.map(dose => ({ ...dose, updatedAt: restoredAt }))
     };
     saveData();
     render();
@@ -1282,3 +1312,43 @@ setInterval(() => {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(console.warn));
 }
+
+// Auto-update: an app left open keeps running the version it started with. When the app
+// comes back on screen (and every 30 minutes), check whether a newer version has been
+// published and reload into it, unless a dialog is open (so an edit is never interrupted).
+// Versions are the ?v=YYYYMMDD-N on app.js; only a newer one triggers a reload, so an
+// offline copy of an older index.html can never cause a reload loop.
+const RUNNING_VERSION = new URL(document.currentScript?.src || location.href).searchParams.get('v') || '';
+let lastUpdateCheck = 0;
+
+function versionNumber(version) {
+  const match = /^(\d{8})-(\d+)$/.exec(version || '');
+  return match ? Number(match[1]) * 10000 + Number(match[2]) : 0;
+}
+
+async function checkForAppUpdate() {
+  if (!RUNNING_VERSION || !navigator.onLine || Date.now() - lastUpdateCheck < 60_000) return;
+  lastUpdateCheck = Date.now();
+  try {
+    const response = await fetch(`./index.html?update-check=${Date.now()}`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const publishedVersion = /app\.js\?v=([\w-]+)/.exec(await response.text())?.[1];
+    if (versionNumber(publishedVersion) <= versionNumber(RUNNING_VERSION)) return;
+    if (document.querySelector('dialog[open]')) {
+      lastUpdateCheck = 0; // Try again next time instead of waiting for the next interval.
+      return;
+    }
+    window.location.reload();
+  } catch {
+    // Offline or the check failed: try again later.
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkForAppUpdate();
+});
+// A dialog's close event doesn't bubble, so listen in the capture phase.
+document.addEventListener('close', () => {
+  if (lastUpdateCheck === 0) checkForAppUpdate();
+}, true);
+setInterval(checkForAppUpdate, 30 * 60_000);

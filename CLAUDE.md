@@ -18,7 +18,7 @@ Then open `http://localhost:8080`. It must be served over HTTP (not opened as a 
 
 The service worker is network-first but precaches versioned asset URLs. When you change `app.js` or `styles.css`, update all of these together, otherwise installed clients can keep stale assets:
 
-- `index.html`: the `?v=YYYYMMDD-N` query on the `styles.css` and `app.js` references.
+- `index.html`: the `?v=YYYYMMDD-N` query on the `styles.css` and `app.js` references. It must keep that format and always increase: open apps compare it with the published `index.html` (`checkForAppUpdate()`) and reload themselves only when the published version is newer.
 - `sw.js`: the same `?v=` values in `APP_FILES`, and increment `CACHE_NAME` (`medication-vN`).
 
 ## Colours
@@ -40,7 +40,7 @@ All logic lives in `app.js` as top-level functions and module-level mutable stat
 - `saveData()` writes locally and then calls `syncCloudData()`, which queues `performCloudSync()` so syncs never overlap. Sync must never delete cloud rows just because the local copy lacks them (another device may not have synced yet); it only upserts.
 - Deletes are explicit: delete handlers call `queueCloudDelete()`, which records ids in a per-account sync state (`medication-record-sync-v1:<userId>` in localStorage). `performCloudSync()` sends pending deletes first (kept until they succeed), then drops local records listed in `synced*Ids` that are no longer in the cloud (deleted on another device), then upserts and records the ids now known to be in the cloud. `loadCloudData()` skips ids with a pending delete. Any new delete action must go through `queueCloudDelete()`, or the record will come back on the next sync.
 - `supabase/deleted-records.sql` (run manually in the Supabase SQL Editor) adds triggers that record every deleted medication/dose id in `deleted_records` and silently skip any later insert of those ids, so a stale device (offline, or on old cached code) can't bring a deleted record back. `performCloudSync()` reads `deleted_records` and drops those records locally; if the table doesn't exist it just logs a warning.
-- `loadCloudData()` merges cloud rows into local data by id (cloud wins), then pushes the merged result back.
+- Each medication and dose has `updatedAt` (`updated_at` in Supabase): the time it was last created or changed, NOT the time it was uploaded. Any code that creates or changes a record must set it. `performCloudSync()` only uploads records that are new to the cloud or whose `updatedAt` is newer than the cloud copy, and `loadCloudData()` merges cloud rows by id but keeps the local copy when it is newer. This stops a device with an out-of-date copy from overwriting edits made elsewhere.
 - A realtime channel (`medication-sync`) is subscribed while signed in to reload on remote changes.
 - `loadCloudData()` re-checks `currentUser?.id` after awaiting so a stale response cannot overwrite a different account's data.
 
