@@ -21,6 +21,10 @@ The service worker is network-first but precaches versioned asset URLs. When you
 - `index.html`: the `?v=YYYYMMDD-N` query on the `styles.css` and `app.js` references.
 - `sw.js`: the same `?v=` values in `APP_FILES`, and increment `CACHE_NAME` (`medication-vN`).
 
+## Colours
+
+All colours are defined once as `--colour-*` custom properties in the commented `:root` block at the top of `styles.css` (e.g. `--colour-good`, `--colour-bad`, `--colour-warn`). Use those variables rather than hard-coded values. The only exceptions are `theme-color` in `index.html` and `manifest.webmanifest`, which can't use CSS variables.
+
 ## Architecture
 
 All logic lives in `app.js` as top-level functions and module-level mutable state (`data`, `currentUser`, `activeStorageKey`, `selectedDate`, `historyDate`, etc.). `elements` caches DOM lookups by id from `index.html`; `render()` rebuilds the medication list and history from `data` using HTML strings, so user-provided text must go through `escapeHtml()`.

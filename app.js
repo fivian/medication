@@ -561,7 +561,6 @@ function render() {
 
   elements.medicationList.innerHTML = medications.length
     ? medications.map(({ medication, timing }) => {
-        const recorded = dosesForDate(dateKey).some(dose => dose.medicationId === medication.id);
         const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
         const intervalWarning = dateKey === todayKey && timing.isTooSoon;
         const doseDue = dateKey === todayKey && timing.isDue;
@@ -586,7 +585,7 @@ function render() {
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
             ${isViewer ? '' : `<div class="medication-action">
-              <button class="record-button${recorded ? ' recorded' : ''}${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
+              <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${currentUser ? '' : ', demo'}">
                 Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
               </button>
             </div>`}
