@@ -37,7 +37,8 @@ All logic lives in `app.js` as top-level functions and module-level mutable stat
 
 ### Cloud sync (Supabase)
 
-- `saveData()` writes locally and then calls `syncCloudData()`, which **only upserts**. Sync must never delete cloud rows just because the local copy lacks them (another device may not have synced yet). Deletes happen only through explicit delete actions and "Reset all data".
+- `saveData()` writes locally and then calls `syncCloudData()`, which queues `performCloudSync()` so syncs never overlap. Sync must never delete cloud rows just because the local copy lacks them (another device may not have synced yet); it only upserts.
+- Deletes are explicit: delete handlers call `queueCloudDelete()`, which records ids in a per-account sync state (`medication-record-sync-v1:<userId>` in localStorage). `performCloudSync()` sends pending deletes first (kept until they succeed), then drops local records listed in `synced*Ids` that are no longer in the cloud (deleted on another device), then upserts and records the ids now known to be in the cloud. `loadCloudData()` skips ids with a pending delete. Any new delete action must go through `queueCloudDelete()`, or the record will come back on the next sync.
 - `loadCloudData()` merges cloud rows into local data by id (cloud wins), then pushes the merged result back.
 - A realtime channel (`medication-sync`) is subscribed while signed in to reload on remote changes.
 - `loadCloudData()` re-checks `currentUser?.id` after awaiting so a stale response cannot overwrite a different account's data.

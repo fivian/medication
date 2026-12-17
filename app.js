@@ -1,6 +1,7 @@
 const DEMO_STORAGE_KEY = 'medication-record-demo-v1';
 const USER_STORAGE_PREFIX = 'medication-record-user-v1:';
 const USERNAME_STORAGE_PREFIX = 'medication-record-username-v1:';
+const SYNC_STATE_PREFIX = 'medication-record-sync-v1:';
 const SUPABASE_URL = 'https://vneljdtfhdkiweczghhx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2CqhAakign0_M8bcPpV8tA_ASmr1C_1';
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
@@ -159,9 +160,91 @@ function activateUser(user) {
   render();
 }
 
-async function syncCloudData() {
-  if (!currentUser || isViewer) return;
+// Per-account sync bookkeeping, kept on this device:
+// - synced*Ids: records this device knows are saved in the cloud. If one of these later
+//   disappears from the cloud, it was deleted on another device, so it is dropped here too
+//   instead of being uploaded again.
+// - pending*Deletes: records deleted on this device that still need deleting in the cloud
+//   (kept until the cloud delete succeeds, e.g. after being offline).
+function syncStateKey() {
+  return currentUser ? `${SYNC_STATE_PREFIX}${currentUser.id}` : '';
+}
 
+function loadSyncState() {
+  const empty = { syncedMedicationIds: [], syncedDoseIds: [], pendingMedicationDeletes: [], pendingDoseDeletes: [] };
+  try {
+    const saved = JSON.parse(localStorage.getItem(syncStateKey()) || 'null');
+    return saved ? { ...empty, ...saved } : empty;
+  } catch {
+    return empty;
+  }
+}
+
+function saveSyncState(state) {
+  if (syncStateKey()) localStorage.setItem(syncStateKey(), JSON.stringify(state));
+}
+
+function queueCloudDelete({ medicationIds = [], doseIds = [] }) {
+  if (!currentUser || isViewer) return;
+  const state = loadSyncState();
+  state.pendingMedicationDeletes = Array.from(new Set([...state.pendingMedicationDeletes, ...medicationIds]));
+  state.pendingDoseDeletes = Array.from(new Set([...state.pendingDoseDeletes, ...doseIds]));
+  saveSyncState(state);
+}
+
+// Syncs run one at a time, so an upload that started before a delete can't put the
+// deleted record back in the cloud.
+let syncQueue = Promise.resolve();
+function syncCloudData() {
+  syncQueue = syncQueue.then(performCloudSync).catch(error => console.warn('Sync failed.', error));
+  return syncQueue;
+}
+
+async function performCloudSync() {
+  if (!currentUser || isViewer) return;
+  const userId = currentUser.id;
+  const state = loadSyncState();
+
+  // 1. Send deletes made on this device. Doses go first because they belong to medications.
+  if (state.pendingDoseDeletes.length) {
+    const { error } = await supabaseClient.from('doses').delete().eq('user_id', userId).in('id', state.pendingDoseDeletes);
+    if (error) console.warn('Could not delete doses from cloud data.', error);
+    else state.pendingDoseDeletes = [];
+  }
+  if (state.pendingMedicationDeletes.length) {
+    const { error } = await supabaseClient.from('medications').delete().eq('user_id', userId).in('id', state.pendingMedicationDeletes);
+    if (error) console.warn('Could not delete medications from cloud data.', error);
+    else state.pendingMedicationDeletes = [];
+  }
+  saveSyncState(state);
+
+  // 2. Find out what is in the cloud now. If that fails (e.g. offline), try again next time.
+  const [{ data: cloudMedications, error: medicationError }, { data: cloudDoses, error: doseError }] = await Promise.all([
+    supabaseClient.from('medications').select('id').eq('user_id', userId),
+    supabaseClient.from('doses').select('id').eq('user_id', userId)
+  ]);
+  if (currentUser?.id !== userId) return;
+  if (medicationError || doseError) {
+    console.warn('Could not check cloud medication data.', medicationError || doseError);
+    return;
+  }
+  const cloudMedicationIds = new Set(cloudMedications.map(row => row.id));
+  const cloudDoseIds = new Set(cloudDoses.map(row => row.id));
+
+  // 3. Drop records that this device had synced before but that are no longer in the cloud:
+  //    they were deleted on another device.
+  const syncedMedicationIds = new Set(state.syncedMedicationIds);
+  const syncedDoseIds = new Set(state.syncedDoseIds);
+  const keptMedications = data.medications.filter(medication =>
+    cloudMedicationIds.has(medication.id) || !syncedMedicationIds.has(medication.id));
+  const keptDoses = data.doses.filter(dose => cloudDoseIds.has(dose.id) || !syncedDoseIds.has(dose.id));
+  if (keptMedications.length !== data.medications.length || keptDoses.length !== data.doses.length) {
+    data = { medications: keptMedications, doses: keptDoses };
+    saveDataLocally();
+    render();
+  }
+
+  // 4. Upload everything this device has. Upserting never deletes anything in the cloud.
   const medications = data.medications.map(medication => ({
     id: medication.id,
     user_id: currentUser.id,
@@ -181,26 +264,22 @@ async function syncCloudData() {
     updated_at: new Date().toISOString()
   }));
 
-  const { data: cloudMedications } = await supabaseClient
-    .from('medications')
-    .select('id')
-    .eq('user_id', currentUser.id);
-  const { data: cloudDoses } = await supabaseClient
-    .from('doses')
-    .select('id')
-    .eq('user_id', currentUser.id);
-
   if (medications.length) {
     const { error } = await supabaseClient.from('medications').upsert(medications);
     if (error) console.warn('Could not sync medications.', error);
+    else medications.forEach(row => cloudMedicationIds.add(row.id));
   }
   if (doses.length) {
     const { error } = await supabaseClient.from('doses').upsert(doses);
     if (error) console.warn('Could not sync doses.', error);
+    else doses.forEach(row => cloudDoseIds.add(row.id));
   }
 
-  // Deletion is handled only by explicit medication/dose actions and Reset all data.
-  // Sync never deletes cloud rows merely because another device has not seen them yet.
+  if (currentUser?.id !== userId) return;
+  const latestState = loadSyncState();
+  latestState.syncedMedicationIds = Array.from(cloudMedicationIds);
+  latestState.syncedDoseIds = Array.from(cloudDoseIds);
+  saveSyncState(latestState);
 }
 
 async function syncNow() {
@@ -244,9 +323,15 @@ async function loadCloudData() {
     if (error) console.warn('Could not remove starter medications from cloud data.', error);
   }
 
+  // Skip records deleted on this device whose cloud delete hasn't gone through yet.
+  const { pendingMedicationDeletes, pendingDoseDeletes } = loadSyncState();
+  const pendingMedicationIds = new Set(pendingMedicationDeletes);
+  const pendingDoseIds = new Set(pendingDoseDeletes);
+
   if (cloudMedications.length || (doses || []).length) {
     const mergedMedications = new Map(data.medications.map(medication => [medication.id, medication]));
     for (const medication of cloudMedications) {
+      if (pendingMedicationIds.has(medication.id)) continue;
       mergedMedications.set(medication.id, {
         id: medication.id,
         name: normalizeMedicationText(medication.name),
@@ -259,6 +344,7 @@ async function loadCloudData() {
 
     const mergedDoses = new Map(data.doses.map(dose => [dose.id, dose]));
     for (const dose of doses || []) {
+      if (pendingDoseIds.has(dose.id)) continue;
       mergedDoses.set(dose.id, {
         id: dose.id,
         medicationId: dose.medication_id,
@@ -694,6 +780,10 @@ elements.deleteMedication.addEventListener('click', () => {
   const id = elements.medicationId.value;
   const name = medicationName(id);
   if (!confirm(`Delete ${name}? Its recorded history will also be deleted.`)) return;
+  queueCloudDelete({
+    medicationIds: [id],
+    doseIds: data.doses.filter(dose => dose.medicationId === id).map(dose => dose.id)
+  });
   data.medications = data.medications.filter(item => item.id !== id);
   data.doses = data.doses.filter(dose => dose.medicationId !== id);
   saveData();
@@ -751,6 +841,7 @@ elements.doseForm.addEventListener('submit', event => {
 
 document.querySelector('#delete-dose').addEventListener('click', () => {
   if (!confirm('Delete this recorded entry?')) return;
+  queueCloudDelete({ doseIds: [elements.doseId.value] });
   data.doses = data.doses.filter(dose => dose.id !== elements.doseId.value);
   saveData();
   elements.doseDialog.close();
