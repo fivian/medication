@@ -76,6 +76,7 @@ const elements = {
   medicationQuantity: document.querySelector('#medication-quantity'),
   medicationSchedule: document.querySelector('#medication-schedule'),
   medicationInterval: document.querySelector('#medication-interval'),
+  medicationIntervalLabel: document.querySelector('#medication-interval-label'),
   medicationDialogTitle: document.querySelector('#medication-dialog-title'),
   deleteMedication: document.querySelector('#delete-medication'),
   doseDialog: document.querySelector('#dose-dialog'),
@@ -519,10 +520,18 @@ function latestDose(medicationId) {
     .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))[0] || null;
 }
 
+// "Up to N times in 24 hours" schedules are stored as e.g. 'up-to-3-daily', with
+// intervalHours as the minimum gap between doses. Returns N, or 0 for other schedules.
+function maxDosesPer24Hours(schedule) {
+  const match = /^up-to-(\d+)-daily$/.exec(schedule || '');
+  return match ? Number(match[1]) : 0;
+}
+
 function defaultIntervalHours(schedule) {
   if (schedule === 'once-daily') return 24;
   if (schedule === 'morning-evening') return 12;
   if (schedule === 'interval') return 4;
+  if (maxDosesPer24Hours(schedule)) return 6;
   return 1;
 }
 
@@ -530,10 +539,47 @@ function scheduleLabel(medication) {
   if (medication.schedule === 'once-daily') return 'Regular · once daily';
   if (medication.schedule === 'morning-evening') return 'Regular · morning and evening';
   if (medication.schedule === 'interval') return `Regular · every ${medication.intervalHours || 4} hours`;
+  const maxDoses = maxDosesPer24Hours(medication.schedule);
+  if (maxDoses) return `Regular · up to ${maxDoses} times in 24 hours`;
   return 'As needed · max. frequency applies';
 }
 
+// Up to N doses in any 24 hours, at least intervalHours apart. Both are safety limits, so
+// there is no early window: the next dose is allowed once both are met.
+function maxPerDayTimingStatus(medication, maxDoses) {
+  const intervalHours = Number(medication.intervalHours) || defaultIntervalHours(medication.schedule);
+  const now = Date.now();
+  const dayAgo = now - 24 * 60 * 60 * 1000;
+  const doseTimes = data.doses
+    .filter(dose => dose.medicationId === medication.id)
+    .map(dose => parseDateTime(dose.date, dose.time).getTime())
+    .sort((a, b) => a - b);
+  const recentTimes = doseTimes.filter(time => time > dayAgo && time <= now);
+  const latestTime = doseTimes.at(-1);
+
+  // The next dose is allowed when the minimum gap has passed and, if N doses have been
+  // taken in the last 24 hours, when the earliest of those N is more than 24 hours old.
+  let availableAt = latestTime === undefined ? 0 : latestTime + intervalHours * 60 * 60 * 1000;
+  if (recentTimes.length >= maxDoses) {
+    availableAt = Math.max(availableAt, recentTimes[recentTimes.length - maxDoses] + 24 * 60 * 60 * 1000);
+  }
+  const remainingMinutes = Math.max(0, Math.ceil((availableAt - now) / 60000));
+  const countText = `${recentTimes.length} of ${maxDoses} in the last 24 hours`;
+
+  return {
+    intervalHours,
+    remainingMinutes,
+    isDue: remainingMinutes === 0,
+    isEarly: false,
+    isTooSoon: remainingMinutes > 0,
+    doseCountText: countText,
+    label: remainingMinutes > 0 ? `Available from ${whenText(new Date(availableAt))}` : 'Due'
+  };
+}
+
 function doseTimingStatus(medication) {
+  const maxDoses = maxDosesPer24Hours(medication.schedule);
+  if (maxDoses) return maxPerDayTimingStatus(medication, maxDoses);
   const isAsNeeded = medication.schedule === 'as-needed';
   const intervalHours = Number(medication.intervalHours) || defaultIntervalHours(medication.schedule);
   const latest = latestDose(medication.id);
@@ -698,7 +744,9 @@ function render() {
         const intervalWarning = dateKey === todayKey && timing.isTooSoon;
         const doseDue = dateKey === todayKey && timing.isDue;
         const doseEarly = dateKey === todayKey && timing.isEarly;
-        const isRegular = medication.schedule !== 'as-needed';
+        // Only once daily / morning and evening / every few hours have a target interval;
+        // as-needed and "up to N times in 24 hours" intervals are a minimum.
+        const hasTargetInterval = medication.schedule !== 'as-needed' && !maxDosesPer24Hours(medication.schedule);
         const lastTaken = dateKey === todayKey
           ? elapsedSinceDose(medication.id)
           : medicationDoses.at(-1)?.time || lastTakenText(medication.id);
@@ -715,7 +763,8 @@ function render() {
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
               <p class="schedule-label">${escapeHtml(scheduleLabel(medication))}</p>
               <p class="dose-status${doseDue ? ' due' : ''}${intervalWarning ? ' interval-warning' : ''}">${escapeHtml(timing.label)}</p>
-              <p class="minimum-interval">${isRegular ? 'Time between doses' : 'Min. time between doses'}: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
+              <p class="minimum-interval">${hasTargetInterval ? 'Time between doses' : 'Min. time between doses'}: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
+              ${timing.doseCountText ? `<p class="minimum-interval">Doses: <strong>${escapeHtml(timing.doseCountText)}</strong></p>` : ''}
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
@@ -761,6 +810,7 @@ function openMedicationDialog(medicationId = '') {
   elements.medicationQuantity.value = medication?.quantity || '';
   elements.medicationSchedule.value = medication?.schedule || 'as-needed';
   elements.medicationInterval.value = medication?.intervalHours ?? defaultIntervalHours(elements.medicationSchedule.value);
+  updateIntervalLabel();
   elements.medicationDialogTitle.textContent = medication ? 'Edit medication' : 'Add medication';
   elements.deleteMedication.hidden = !medication;
   elements.medicationDialog.showModal();
@@ -790,8 +840,18 @@ elements.medicationFilterButtons.forEach(button => {
   });
 });
 
+function updateIntervalLabel() {
+  const schedule = elements.medicationSchedule.value;
+  elements.medicationIntervalLabel.textContent = schedule === 'as-needed'
+    ? 'Min. time between doses (hours)'
+    : maxDosesPer24Hours(schedule)
+      ? `Min. time between doses (hours; never more than ${maxDosesPer24Hours(schedule)} in any 24 hours)`
+      : `Time between doses (hours; can be taken up to ${EARLY_WINDOW_HOURS} hours early)`;
+}
+
 elements.medicationSchedule.addEventListener('change', () => {
   elements.medicationInterval.value = defaultIntervalHours(elements.medicationSchedule.value);
+  updateIntervalLabel();
 });
 
 [elements.medicationName, elements.medicationStrength, elements.medicationQuantity].forEach(input => {

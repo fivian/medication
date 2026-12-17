@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261217-10">
+  <link rel="stylesheet" href="styles.css?v=20261217-11">
 </head>
 <body>
   <main class="app-shell">
@@ -102,11 +102,12 @@
         <select id="medication-schedule">
           <option value="once-daily">Regular · once daily</option>
           <option value="morning-evening">Regular · morning and evening</option>
+          <option value="up-to-3-daily">Regular · up to 3 times in 24 hours</option>
           <option value="as-needed">As needed · max. frequency</option>
           <option value="interval">Regular · every few hours</option>
         </select>
       </label>
-      <label id="minimum-interval-field">Time between doses (hours; regular medications can be taken up to 2 hours early)
+      <label id="minimum-interval-field"><span id="medication-interval-label">Time between doses (hours)</span>
         <input id="medication-interval" type="number" min="1" max="168" step="0.5" required>
       </label>
       <div class="dialog-actions">
@@ -192,6 +193,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261217-10"></script>
+  <script src="app.js?v=20261217-11"></script>
 </body>
 </html>
