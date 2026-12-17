@@ -27,6 +27,10 @@ Demo records are stored only in the browser on the device. When you sign in, you
 
 Clearing browser data or removing the app can remove local records. Browser storage is not an automatic cloud backup.
 
+### Making deletes permanent (one-time Supabase setup)
+
+Without this, a phone or computer that still has an old copy of a deleted entry can upload it again. In the Supabase **SQL Editor**, choose **New query**, paste in the whole of [supabase/deleted-records.sql](supabase/deleted-records.sql), then choose **Run**. From then on, deleted medications and doses can't come back. Entries deleted before you ran it need deleting once more.
+
 ## View-only link
 
 You can give someone, such as your health visitor, a private link that lets them see your medications and when you took them, and download a copy. They can't change anything, and they don't need to sign in or know your password.

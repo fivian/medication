@@ -220,25 +220,43 @@ async function performCloudSync() {
   saveSyncState(state);
 
   // 2. Find out what is in the cloud now. If that fails (e.g. offline), try again next time.
-  const [{ data: cloudMedications, error: medicationError }, { data: cloudDoses, error: doseError }] = await Promise.all([
+  const [
+    { data: cloudMedications, error: medicationError },
+    { data: cloudDoses, error: doseError },
+    { data: deletedRecords, error: deletedError }
+  ] = await Promise.all([
     supabaseClient.from('medications').select('id').eq('user_id', userId),
-    supabaseClient.from('doses').select('id').eq('user_id', userId)
+    supabaseClient.from('doses').select('id').eq('user_id', userId),
+    supabaseClient.from('deleted_records').select('table_name, record_id').eq('user_id', userId)
   ]);
   if (currentUser?.id !== userId) return;
   if (medicationError || doseError) {
     console.warn('Could not check cloud medication data.', medicationError || doseError);
     return;
   }
+  // deleted_records only exists once supabase/deleted-records.sql has been run.
+  if (deletedError) console.warn('Could not check deleted records.', deletedError);
   const cloudMedicationIds = new Set(cloudMedications.map(row => row.id));
   const cloudDoseIds = new Set(cloudDoses.map(row => row.id));
+  const deletedMedicationIds = new Set((deletedRecords || [])
+    .filter(row => row.table_name === 'medications').map(row => row.record_id));
+  const deletedDoseIds = new Set((deletedRecords || [])
+    .filter(row => row.table_name === 'doses').map(row => row.record_id));
 
-  // 3. Drop records that this device had synced before but that are no longer in the cloud:
-  //    they were deleted on another device.
+  // 3. Drop records that were deleted on another device: ones recorded as deleted in the
+  //    cloud, and ones this device had synced before that are no longer in the cloud.
   const syncedMedicationIds = new Set(state.syncedMedicationIds);
   const syncedDoseIds = new Set(state.syncedDoseIds);
   const keptMedications = data.medications.filter(medication =>
-    cloudMedicationIds.has(medication.id) || !syncedMedicationIds.has(medication.id));
-  const keptDoses = data.doses.filter(dose => cloudDoseIds.has(dose.id) || !syncedDoseIds.has(dose.id));
+    !deletedMedicationIds.has(String(medication.id)) &&
+    (cloudMedicationIds.has(medication.id) || !syncedMedicationIds.has(medication.id)));
+  const keptMedicationIds = new Set(keptMedications.map(medication => medication.id));
+  const droppedMedicationIds = new Set(data.medications
+    .filter(medication => !keptMedicationIds.has(medication.id)).map(medication => medication.id));
+  const keptDoses = data.doses.filter(dose =>
+    !deletedDoseIds.has(String(dose.id)) &&
+    !droppedMedicationIds.has(dose.medicationId) &&
+    (cloudDoseIds.has(dose.id) || !syncedDoseIds.has(dose.id)));
   if (keptMedications.length !== data.medications.length || keptDoses.length !== data.doses.length) {
     data = { medications: keptMedications, doses: keptDoses };
     saveDataLocally();
