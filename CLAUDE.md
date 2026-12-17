@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+"My Medication" is a static, offline-capable PWA for recording medication doses. It has no build step, no package manager, no tests and no linter: plain `index.html`, `app.js`, `styles.css`, a service worker (`sw.js`) and `manifest.webmanifest`. The only runtime dependency is `@supabase/supabase-js@2`, loaded from jsDelivr in `index.html`. It is deployed to GitHub Pages (`https://fivian.github.io/medication/`).
+
+## Running locally
+
+```powershell
+python -m http.server 8080
+```
+
+Then open `http://localhost:8080`. It must be served over HTTP (not opened as a file) for the service worker and Supabase auth redirects to work.
+
+## Cache busting (required when changing app.js or styles.css)
+
+The service worker is network-first but precaches versioned asset URLs. When you change `app.js` or `styles.css`, update all of these together, otherwise installed clients can keep stale assets:
+
+- `index.html`: the `?v=YYYYMMDD-N` query on the `styles.css` and `app.js` references.
+- `sw.js`: the same `?v=` values in `APP_FILES`, and increment `CACHE_NAME` (`medication-vN`).
+
+## Architecture
+
+All logic lives in `app.js` as top-level functions and module-level mutable state (`data`, `currentUser`, `activeStorageKey`, `selectedDate`, `historyDate`, etc.). `elements` caches DOM lookups by id from `index.html`; `render()` rebuilds the medication list and history from `data` using HTML strings, so user-provided text must go through `escapeHtml()`.
+
+### Data model and storage
+
+- In-app shape: `{ medications: [{ id, name, strength, quantity, schedule ('regular' | 'as-needed'), intervalHours }], doses: [{ id, medicationId, date, time }] }`. Supabase rows use snake_case (`user_id`, `interval_hours`, `medication_id`, `dose_date`, `dose_time`); `syncCloudData()`, `loadCloudData()` and `loadViewerData()` do the mapping in both directions.
+- localStorage is partitioned: `medication-record-demo-v1` holds signed-out (demo) data, and `medication-record-user-v1:<userId>` holds each signed-in account's data. `activateUser()` switches `activeStorageKey` and reloads `data`. Keep demo and account data separate.
+- "Starter" placeholder medications (Medication A/B/C) are removed automatically on load, both locally and in the cloud, if they have no doses.
+
+### Cloud sync (Supabase)
+
+- `saveData()` writes locally and then calls `syncCloudData()`, which **only upserts**. Sync must never delete cloud rows just because the local copy lacks them (another device may not have synced yet). Deletes happen only through explicit delete actions and "Reset all data".
+- `loadCloudData()` merges cloud rows into local data by id (cloud wins), then pushes the merged result back.
+- A realtime channel (`medication-sync`) is subscribed while signed in to reload on remote changes.
+- `loadCloudData()` re-checks `currentUser?.id` after awaiting so a stale response cannot overwrite a different account's data.
+
+### View-only links
+
+- The owner shares a secret link of the form `<app url>#view=<token>`. The token is kept in the hash so it never reaches the web server. There is no viewer account or approval step: holding the token is the permission.
+- `supabase/view-links.sql` (run manually in the Supabase SQL Editor) creates `view_links` (one token per owner, readable/deletable only by its owner), `create_view_link()` (creates or replaces the owner's token, so the old link stops working), and `get_shared_medications(token)`, a `security definer` function granted to `anon` that returns the owner's medications and doses as JSON. Viewers get no table-level access to `medications` / `doses`. The base `medications` / `doses` table definitions are not in this repo.
+- `isViewer` is decided once at startup from the URL. In viewer mode the app never starts the auth session (`startOwnerSession()` is skipped), never reads or writes localStorage data, and `saveData()` / sync are no-ops. Editing, dose recording, restore and reset are hidden and their handlers also return early. Any new mutating action must check `isViewer`.
+
+### Other features
+
+Backup/Restore (JSON), Export CSV, a Regular / As-needed filter, separate date navigation for the medication list (`selectedDate`) and History (`historyDate`; today shows the past 24 hours, earlier days show that calendar day), Administer only enabled for today, and dose timing helpers (`doseTimingStatus`, `availableFromText`) that compute when an interval-based medication is next due or available.
