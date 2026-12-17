@@ -93,6 +93,7 @@ const elements = {
   historyNextDay: document.querySelector('#history-next-day'),
   addMedication: document.querySelector('#add-medication'),
   viewerNotice: document.querySelector('#viewer-notice'),
+  syncNotice: document.querySelector('#sync-notice'),
   accountMenu: document.querySelector('#account-menu'),
   viewLinkMenu: document.querySelector('#view-link-menu'),
   leaveViewer: document.querySelector('#leave-viewer'),
@@ -218,20 +219,34 @@ function syncCloudData() {
   return syncQueue;
 }
 
+// Sync errors are shown in a notice at the top of the app, not only logged, so a change that
+// isn't reaching the cloud is never silent.
+let syncProblem = '';
+function setSyncProblem(message) {
+  if (message === syncProblem) return;
+  syncProblem = message;
+  render();
+}
+
 async function performCloudSync() {
   if (!currentUser || isViewer) return;
   const userId = currentUser.id;
   const state = loadSyncState();
+  const problems = [];
+  const reportProblem = (text, error) => {
+    console.warn(text, error);
+    problems.push(`${text} ${error?.message || ''}`.trim());
+  };
 
   // 1. Send deletes made on this device. Doses go first because they belong to medications.
   if (state.pendingDoseDeletes.length) {
     const { error } = await supabaseClient.from('doses').delete().eq('user_id', userId).in('id', state.pendingDoseDeletes);
-    if (error) console.warn('Could not delete doses from cloud data.', error);
+    if (error) reportProblem('Could not delete doses from the cloud.', error);
     else state.pendingDoseDeletes = [];
   }
   if (state.pendingMedicationDeletes.length) {
     const { error } = await supabaseClient.from('medications').delete().eq('user_id', userId).in('id', state.pendingMedicationDeletes);
-    if (error) console.warn('Could not delete medications from cloud data.', error);
+    if (error) reportProblem('Could not delete medications from the cloud.', error);
     else state.pendingMedicationDeletes = [];
   }
   saveSyncState(state);
@@ -249,6 +264,8 @@ async function performCloudSync() {
   if (currentUser?.id !== userId) return;
   if (medicationError || doseError) {
     console.warn('Could not check cloud medication data.', medicationError || doseError);
+    // Offline is normal: changes stay on this device and are sent next time.
+    if (navigator.onLine) setSyncProblem(`Could not reach the cloud. ${(medicationError || doseError).message || ''}`.trim());
     return;
   }
   // deleted_records only exists once supabase/deleted-records.sql has been run.
@@ -312,16 +329,17 @@ async function performCloudSync() {
 
   if (medications.length) {
     const { error } = await supabaseClient.from('medications').upsert(medications);
-    if (error) console.warn('Could not sync medications.', error);
+    if (error) reportProblem('Could not save medications to the cloud.', error);
     else medications.forEach(row => cloudMedicationIds.add(row.id));
   }
   if (doses.length) {
     const { error } = await supabaseClient.from('doses').upsert(doses);
-    if (error) console.warn('Could not sync doses.', error);
+    if (error) reportProblem('Could not save doses to the cloud.', error);
     else doses.forEach(row => cloudDoseIds.add(row.id));
   }
 
   if (currentUser?.id !== userId) return;
+  setSyncProblem(problems.join(' '));
   const latestState = loadSyncState();
   latestState.syncedMedicationIds = Array.from(cloudMedicationIds);
   latestState.syncedDoseIds = Array.from(cloudDoseIds);
@@ -718,6 +736,11 @@ function lastTakenText(medicationId) {
 function render() {
   updateUserIdentity();
   elements.viewerNotice.hidden = !isViewer;
+  const showSyncProblem = Boolean(syncProblem && currentUser && !isViewer);
+  elements.syncNotice.hidden = !showSyncProblem;
+  elements.syncNotice.textContent = showSyncProblem
+    ? `Changes aren't reaching the cloud, so other devices won't see them. They're kept on this device and will be sent again. (${syncProblem})`
+    : '';
   elements.addMedication.hidden = isViewer;
   elements.accountMenu.hidden = isViewer;
   elements.viewLinkMenu.hidden = isViewer;

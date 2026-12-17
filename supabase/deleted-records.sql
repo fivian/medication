@@ -60,11 +60,15 @@ begin
     return null;
   end if;
 
-  if tg_table_name = 'doses' and exists (
-    select 1 from public.deleted_records
-    where table_name = 'medications' and record_id = new.medication_id::text
-  ) then
-    return null;
+  -- Nested IF, not "and": new.medication_id only exists on doses, and Postgres would
+  -- reject the expression for medications even when the first condition is false.
+  if tg_table_name = 'doses' then
+    if exists (
+      select 1 from public.deleted_records
+      where table_name = 'medications' and record_id = new.medication_id::text
+    ) then
+      return null;
+    end if;
   end if;
 
   return new;

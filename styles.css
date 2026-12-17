@@ -105,6 +105,8 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .menu button[hidden] { display: none; }
 .viewer-notice { margin: 18px 0 0; border-left: 3px solid var(--colour-brand); padding: 10px 12px; background: var(--colour-brand-soft); font-family: Arial, sans-serif; font-size: 13px; }
 .viewer-notice[hidden] { display: none; }
+.sync-notice { margin: 18px 0 0; border-left: 3px solid var(--colour-bad); padding: 10px 12px; background: var(--colour-warn-soft); color: var(--colour-text); font-family: Arial, sans-serif; font-size: 13px; }
+.sync-notice[hidden] { display: none; }
 
 .date-header {
   justify-content: space-between;

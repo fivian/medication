@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261217-13">
+  <link rel="stylesheet" href="styles.css?v=20261217-14">
 </head>
 <body>
   <main class="app-shell">
@@ -30,6 +30,7 @@
       </div>
     </header>
 
+    <p class="sync-notice" id="sync-notice" role="alert" hidden></p>
     <p class="viewer-notice" id="viewer-notice" role="status" hidden>View only. You can look at and download these records, but you can't change them.</p>
 
     <section class="date-header">
@@ -214,6 +215,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261217-13"></script>
+  <script src="app.js?v=20261217-14"></script>
 </body>
 </html>
