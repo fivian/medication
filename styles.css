@@ -271,6 +271,28 @@ dialog input {
   background: var(--colour-card);
   color: var(--colour-text);
 }
+/* iPhone/iPad Safari draws its own date and time boxes: small centred text stuck to the top,
+   and a minimum width that pushes them past the edge of the dialog. Make them match the
+   other inputs instead. */
+dialog input[type="date"],
+dialog input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 50px;
+  padding: 12px;
+  font-family: Arial, sans-serif;
+  font-size: 18px;
+  line-height: 1.4;
+  text-align: left;
+}
+dialog input[type="date"]::-webkit-date-and-time-value,
+dialog input[type="time"]::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
+}
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .dialog-actions { justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .primary-button, .danger-button {
