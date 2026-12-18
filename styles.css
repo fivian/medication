@@ -57,7 +57,7 @@ button { cursor: pointer; }
   max-width: 720px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 24px 20px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 24px 20px calc(108px + env(safe-area-inset-bottom, 0px));
   background: var(--colour-page);
 }
 
@@ -226,7 +226,7 @@ body.signed-out #menu-button { display: none; }
   left: 50%;
   width: 100%;
   max-width: 720px;
-  min-height: calc(72px + env(safe-area-inset-bottom, 0px));
+  min-height: calc(80px + env(safe-area-inset-bottom, 0px));
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr; /* one equal column per tab, however many tabs there are */
@@ -238,18 +238,19 @@ body.signed-out #menu-button { display: none; }
 .nav-button {
   display: inline-flex;
   width: 100%;
-  height: 72px;
+  height: 80px;
   flex-direction: row;
-  gap: 7px;
+  gap: 10px;
   align-items: center;
   justify-content: center;
   border: 0;
   background: transparent;
   color: var(--colour-text-muted);
   font-family: Arial, sans-serif;
-  font-size: 12px;
+  font-size: 17px;
+  font-weight: 700;
 }
-.nav-button span:first-child { margin-bottom: 4px; font-size: 18px; }
+.nav-button span:first-child { margin-bottom: 4px; font-size: 26px; }
 .nav-button.active { color: var(--colour-brand); }
 
 dialog {
@@ -326,9 +327,9 @@ dialog input[type="time"]::-webkit-date-and-time-value {
 .danger-button { margin-right: auto; border: 1px solid var(--colour-bad-soft); background: var(--colour-card); color: var(--colour-bad); }
 
 @media (max-width: 480px) {
-  .app-shell { padding-inline: 14px; padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
-  .bottom-nav { height: 56px; min-height: 56px; padding-bottom: 0; }
-  .nav-button { position: relative; width: 100%; height: 56px; flex-direction: row; gap: 7px; font-size: 13px; }
+  .app-shell { padding-inline: 14px; padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .bottom-nav { height: 72px; min-height: 72px; padding-bottom: 0; }
+  .nav-button { position: relative; width: 100%; height: 72px; flex-direction: row; gap: 9px; font-size: 16px; }
   .record-button { width: 132px; min-width: 132px; white-space: nowrap; }
   .nav-button span:first-child { margin-bottom: 0; }
   .history-section { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
