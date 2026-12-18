@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261218-3">
+  <link rel="stylesheet" href="styles.css?v=20261218-4">
 </head>
 <body>
   <main class="app-shell">
@@ -27,6 +27,7 @@
         <button id="reset-data" type="button">Reset all data</button>
         <button id="backup" type="button">Backup</button>
         <button id="restore" type="button">Restore</button>
+        <button id="sign-out" type="button" hidden>Sign out</button>
       </div>
     </header>
 
@@ -163,7 +164,6 @@
       </label>
       <p id="account-status" class="account-status" role="status"></p>
       <div class="dialog-actions">
-        <button class="danger-button" id="sign-out" type="button" hidden>Sign out</button>
         <button class="text-button" id="change-password" type="button" hidden>Change password</button>
         <button class="text-button" id="create-account" type="button">Create account</button>
         <button class="primary-button" id="sign-in-submit" type="submit">Sign in</button>
@@ -216,6 +216,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261218-3"></script>
+  <script src="app.js?v=20261218-4"></script>
 </body>
 </html>

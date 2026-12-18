@@ -759,6 +759,7 @@ function render() {
   elements.leaveViewer.hidden = !isViewer;
   elements.syncNow.textContent = isViewer ? 'Refresh' : 'Sync now';
   elements.resetData.hidden = isViewer;
+  elements.signOut.hidden = isViewer || !currentUser;
   elements.restore.hidden = isViewer;
 
   const dateKey = localDateKey(selectedDate);
@@ -1177,7 +1178,6 @@ function setAccountDialogMode() {
   elements.accountTitle.textContent = currentUser ? 'Account' : 'Sign in';
   elements.accountIntro.hidden = Boolean(currentUser);
   elements.closeAccount.hidden = !currentUser;
-  elements.signOut.hidden = !currentUser;
   elements.changePassword.hidden = !currentUser;
   elements.signInSubmit.hidden = Boolean(currentUser);
   elements.createAccount.hidden = Boolean(currentUser);
@@ -1328,8 +1328,9 @@ elements.accountForm.addEventListener('submit', async event => {
 });
 
 elements.signOut.addEventListener('click', async () => {
+  elements.menu.hidden = true;
+  elements.menuButton.setAttribute('aria-expanded', 'false');
   await supabaseClient.auth.signOut();
-  if (!isSignedOut()) elements.accountDialog.close();
 });
 
 elements.changePassword.addEventListener('click', () => {
