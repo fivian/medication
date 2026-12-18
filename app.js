@@ -812,7 +812,7 @@ function render() {
               ? escapeHtml(medication.name)
               : `<button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${escapeHtml(medication.name)}</button>`}</h3>
           </div>
-          <div class="medication-footer${isViewer ? ' view-only' : ''}">
+          <div class="medication-footer">
             <div class="medication-info">
             ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
             ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
@@ -823,7 +823,11 @@ function render() {
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
-            ${isViewer ? '' : `<div class="medication-action">
+            ${isViewer ? `<div class="medication-action">
+              <button class="record-button${dateKey === todayKey ? ' viewer-state' : ''}" type="button" disabled title="View only" aria-label="${escapeHtml(medication.name)}: ${intervalWarning ? 'not available yet' : doseEarly ? 'OK to take early' : 'OK to take'} (view only)">
+                Administer
+              </button>
+            </div>` : `<div class="medication-action">
               <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${doseEarly ? ', due soon' : ''}${currentUser ? '' : ', demo'}">
                 Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
               </button>

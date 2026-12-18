@@ -9,6 +9,9 @@
   --colour-bad-soft: #f2c3c5;    /* Outline of Delete / Turn off buttons */
   --colour-warn: #a64b10;        /* Regular medication due now: card outline and text */
   --colour-warn-soft: #fff3e8;   /* Regular medication due now: card background */
+  --colour-good-pale: #c8ebd3;   /* View-only link: OK to take (Administer button, disabled) */
+  --colour-bad-pale: #f7cdd0;    /* View-only link: too soon (Administer button, disabled) */
+  --colour-early-pale: #fbdcc6;  /* View-only link: OK to take early (Administer button, disabled) */
   --colour-early: #e8590c;       /* Regular medication OK to take early (within 2 hours of due): Administer button and text */
 
   /* Brand colours */
@@ -183,7 +186,10 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .record-button:disabled,
 .medication-row.interval-warning .record-button:disabled,
 .medication-row.dose-early .record-button:disabled { border-color: var(--colour-disabled-border); background: var(--colour-disabled); color: var(--colour-disabled-text); cursor: not-allowed; }
-.medication-footer.view-only { grid-template-columns: minmax(0, 1fr); }
+/* View-only link: Administer can't be pressed, but its pale colour still shows the status. */
+.record-button.viewer-state:disabled { border-color: var(--colour-good-pale); background: var(--colour-good-pale); color: var(--colour-good); cursor: default; }
+.medication-row.dose-early .record-button.viewer-state:disabled { border-color: var(--colour-early-pale); background: var(--colour-early-pale); color: var(--colour-early); }
+.medication-row.interval-warning .record-button.viewer-state:disabled { border-color: var(--colour-bad-pale); background: var(--colour-bad-pale); color: var(--colour-bad); }
 
 .history-section { margin-top: 30px; }
 .history-period { margin: 0 auto 0 8px; color: var(--colour-text-muted); font-family: Arial, sans-serif; font-size: 11px; }
@@ -323,5 +329,4 @@ dialog input[type="time"]::-webkit-date-and-time-value {
   .history-section { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .medication-footer { grid-template-columns: minmax(0, 1fr) minmax(112px, 132px); }
   .form-grid { grid-template-columns: 1fr; }
-  .medication-footer.view-only { grid-template-columns: minmax(0, 1fr); }
 }

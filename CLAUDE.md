@@ -48,7 +48,7 @@ All logic lives in `app.js` as top-level functions and module-level mutable stat
 
 - The owner shares a secret link of the form `<app url>#view=<token>`. The token is kept in the hash so it never reaches the web server. There is no viewer account or approval step: holding the token is the permission.
 - `supabase/view-links.sql` (run manually in the Supabase SQL Editor) creates `view_links` (one token per owner, readable/deletable only by its owner), `create_view_link()` (creates or replaces the owner's token, so the old link stops working), and `get_shared_medications(token)`, a `security definer` function granted to `anon` that returns the owner's medications and doses as JSON. Viewers get no table-level access to `medications` / `doses`. The base `medications` / `doses` table definitions are not in this repo.
-- `isViewer` is decided once at startup from the URL. In viewer mode the app never starts the auth session (`startOwnerSession()` is skipped), never reads or writes localStorage data, and `saveData()` / sync are no-ops. Editing, dose recording, restore and reset are hidden and their handlers also return early. Any new mutating action must check `isViewer`.
+- `isViewer` is decided once at startup from the URL. In viewer mode the app never starts the auth session (`startOwnerSession()` is skipped), never reads or writes localStorage data, and `saveData()` / sync are no-ops. Editing, restore and reset are hidden and their handlers also return early. Administer buttons are shown disabled in pale status colours (`viewer-state`) and have no `data-record`. Any new mutating action must check `isViewer`.
 
 ### Other features
 
