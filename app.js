@@ -1,4 +1,3 @@
-const DEMO_STORAGE_KEY = 'medication-record-demo-v1';
 const USER_STORAGE_PREFIX = 'medication-record-user-v1:';
 const USERNAME_STORAGE_PREFIX = 'medication-record-username-v1:';
 const SYNC_STATE_PREFIX = 'medication-record-sync-v1:';
@@ -16,7 +15,11 @@ const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLI
 const REMEMBER_EMAIL_KEY = 'medication-record-email';
 let currentUser = null;
 let realtimeChannel = null;
-let activeStorageKey = DEMO_STORAGE_KEY;
+// Empty while signed out: nothing is loaded or saved until someone signs in.
+let activeStorageKey = '';
+// False until the saved sign-in session has been checked, so the sign-in screen doesn't
+// flash up for someone who is already signed in.
+let authReady = false;
 
 // A view-only link looks like https://.../#view=<token>. The token stays in the URL hash so it
 // is never sent to the web server. Viewers are never signed in as the owner: they read the
@@ -56,7 +59,7 @@ const defaultData = {
   doses: []
 };
 
-let data = isViewer ? { medications: [], doses: [] } : loadData(activeStorageKey);
+let data = { medications: [], doses: [] };
 let selectedDate = new Date();
 let historyDate = new Date();
 let medicationFilter = 'regular';
@@ -112,6 +115,8 @@ const elements = {
   accountPassword: document.querySelector('#account-password'),
   accountStatus: document.querySelector('#account-status'),
   accountTitle: document.querySelector('#account-title'),
+  accountIntro: document.querySelector('#account-intro'),
+  closeAccount: document.querySelector('#close-account'),
   signOut: document.querySelector('#sign-out'),
   changePassword: document.querySelector('#change-password'),
   passwordDialog: document.querySelector('#password-dialog'),
@@ -161,13 +166,14 @@ function saveData() {
 }
 
 function activateUser(user) {
-  const nextStorageKey = user ? `${USER_STORAGE_PREFIX}${user.id}` : DEMO_STORAGE_KEY;
+  const nextStorageKey = user ? `${USER_STORAGE_PREFIX}${user.id}` : '';
   if (nextStorageKey !== activeStorageKey) {
     saveDataLocally();
     activeStorageKey = nextStorageKey;
-    data = loadData(activeStorageKey);
+    data = user ? loadData(activeStorageKey) : { medications: [], doses: [] };
   }
   currentUser = user;
+  authReady = true;
   document.querySelector('#account-menu').textContent = currentUser ? 'Account' : 'Sign in';
   render();
 }
@@ -438,7 +444,7 @@ async function loadCloudData() {
 }
 
 function saveDataLocally() {
-  if (isViewer) return;
+  if (isViewer || !activeStorageKey) return;
   localStorage.setItem(activeStorageKey, JSON.stringify(data));
 }
 
@@ -698,9 +704,11 @@ function updateUserIdentity() {
   const savedUsername = currentUser
     ? localStorage.getItem(`${USERNAME_STORAGE_PREFIX}${currentUser.id}`)
     : '';
-  const username = currentUser
-    ? normalizeUsername(savedUsername || currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User'
-    : 'Demo';
+  if (!currentUser) {
+    elements.appTitle.textContent = 'My Medication';
+    return;
+  }
+  const username = normalizeUsername(savedUsername || currentUser.user_metadata?.username || currentUser.email?.split('@')[0]) || 'User';
   elements.appTitle.textContent = `My Medication - ${username}`;
 }
 
@@ -734,6 +742,10 @@ function lastTakenText(medicationId) {
 }
 
 function render() {
+  // Until sign-in is known, show nothing; signed out, show only the sign-in screen.
+  document.body.classList.toggle('auth-checking', !authReady && !isViewer);
+  document.body.classList.toggle('signed-out', isSignedOut());
+  if (isSignedOut()) showSignInScreen();
   updateUserIdentity();
   elements.viewerNotice.hidden = !isViewer;
   const showSyncProblem = Boolean(syncProblem && currentUser && !isViewer);
@@ -824,12 +836,12 @@ function render() {
               ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
             </div>
             ${isViewer ? `<div class="medication-action">
-              <button class="record-button${dateKey === todayKey ? ' viewer-state' : ''}" type="button" disabled title="View only" aria-label="${escapeHtml(medication.name)}: ${intervalWarning ? 'not available yet' : doseEarly ? 'OK to take early' : 'OK to take'} (view only)">
+              <button class="record-button${dateKey === todayKey ? ' viewer-state' : ''}" type="button" disabled title="View only" aria-label="${escapeHtml(medication.name)}: ${intervalWarning ? 'not available yet' : 'OK to take'} (view only)">
                 Administer
               </button>
             </div>` : `<div class="medication-action">
-              <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${doseEarly ? ', due soon' : ''}${currentUser ? '' : ', demo'}">
-                Administer${currentUser ? '' : '<span class="demo-label">(demo)</span>'}
+              <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${doseEarly ? ', due soon' : ''}">
+                Administer
               </button>
             </div>`}
           </div>
@@ -1063,6 +1075,7 @@ elements.menuButton.addEventListener('click', () => {
 
 document.querySelector('#export-csv').addEventListener('click', () => {
   elements.menu.hidden = true;
+  if (!currentUser && !isViewer) return;
   elements.menuButton.setAttribute('aria-expanded', 'false');
   const rows = [['Date', 'Time', 'Medication', 'Strength', 'Quantity']];
   [...data.doses].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).forEach(dose => {
@@ -1081,7 +1094,7 @@ elements.syncNow.addEventListener('click', async () => {
 });
 
 elements.resetData.addEventListener('click', async () => {
-  if (isViewer) return;
+  if (isViewer || !currentUser) return;
   if (!confirm('Delete all medications and dose history from this device and the cloud? This cannot be undone.')) return;
   if (currentUser) {
     await supabaseClient.from('doses').delete().eq('user_id', currentUser.id);
@@ -1096,17 +1109,18 @@ elements.resetData.addEventListener('click', async () => {
 
 document.querySelector('#backup').addEventListener('click', () => {
   elements.menu.hidden = true;
+  if (!currentUser && !isViewer) return;
   downloadFile(JSON.stringify(data, null, 2), `medication-backup-${localDateKey(new Date())}.json`, 'application/json');
 });
 
 elements.restore.addEventListener('click', () => {
   elements.menu.hidden = true;
-  if (!isViewer) elements.restoreFile.click();
+  if (!isViewer && currentUser) elements.restoreFile.click();
 });
 
 elements.restoreFile.addEventListener('change', async () => {
   const file = elements.restoreFile.files[0];
-  if (!file || isViewer) return;
+  if (!file || isViewer || !currentUser) return;
   try {
     const restored = JSON.parse(await file.text());
     if (!Array.isArray(restored.medications) || !Array.isArray(restored.doses)) throw new Error('Invalid backup');
@@ -1154,18 +1168,42 @@ document.addEventListener('click', event => {
   }
 });
 
-document.querySelector('#account-menu').addEventListener('click', () => {
-  elements.menu.hidden = true;
+function isSignedOut() {
+  return authReady && !currentUser && !isViewer;
+}
+
+function setAccountDialogMode() {
   elements.accountStatus.textContent = currentUser ? currentUser.email : '';
   elements.accountTitle.textContent = currentUser ? 'Account' : 'Sign in';
+  elements.accountIntro.hidden = Boolean(currentUser);
+  elements.closeAccount.hidden = !currentUser;
   elements.signOut.hidden = !currentUser;
   elements.changePassword.hidden = !currentUser;
   elements.signInSubmit.hidden = Boolean(currentUser);
   elements.createAccount.hidden = Boolean(currentUser);
+}
+
+// Signed out, the app shows only the sign-in / create account screen, which can't be closed.
+function showSignInScreen() {
+  if (elements.accountDialog.open && elements.accountTitle.textContent === 'Sign in') return;
+  setAccountDialogMode();
+  if (!elements.accountDialog.open) elements.accountDialog.showModal();
+  window.setTimeout(() => elements.accountEmail.focus(), 0);
+}
+
+document.querySelector('#account-menu').addEventListener('click', () => {
+  elements.menu.hidden = true;
+  setAccountDialogMode();
   if (!currentUser) window.setTimeout(() => elements.accountEmail.focus(), 0);
 });
 
-document.querySelector('#close-account').addEventListener('click', () => elements.accountDialog.close());
+elements.closeAccount.addEventListener('click', () => {
+  if (!isSignedOut()) elements.accountDialog.close();
+});
+// Escape would close the dialog; don't allow that on the sign-in screen.
+elements.accountDialog.addEventListener('cancel', event => {
+  if (isSignedOut()) event.preventDefault();
+});
 
 elements.viewLinkMenu.addEventListener('click', async () => {
   elements.menu.hidden = true;
@@ -1291,7 +1329,7 @@ elements.accountForm.addEventListener('submit', async event => {
 
 elements.signOut.addEventListener('click', async () => {
   await supabaseClient.auth.signOut();
-  elements.accountDialog.close();
+  if (!isSignedOut()) elements.accountDialog.close();
 });
 
 elements.changePassword.addEventListener('click', () => {

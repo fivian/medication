@@ -23,7 +23,7 @@ GitHub Pages can host this application at no cost:
 
 ## Data
 
-Demo records are stored only in the browser on the device. When you sign in, your records are also synced to Supabase. Use **Backup** regularly to download a JSON copy, **Restore** to recover it, and **Export CSV** for spreadsheet use.
+You need to sign in (or create an account) to use the app; signed out, it shows only the sign-in screen. Your records are kept in the browser on each device and synced to Supabase. Use **Backup** regularly to download a JSON copy, **Restore** to recover it, and **Export CSV** for spreadsheet use.
 
 Clearing browser data or removing the app can remove local records. Browser storage is not an automatic cloud backup.
 

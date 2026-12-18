@@ -9,9 +9,8 @@
   --colour-bad-soft: #f2c3c5;    /* Outline of Delete / Turn off buttons */
   --colour-warn: #a64b10;        /* Regular medication due now: card outline and text */
   --colour-warn-soft: #fff3e8;   /* Regular medication due now: card background */
-  --colour-good-pale: #c8ebd3;   /* View-only link: OK to take (Administer button, disabled) */
+  --colour-good-pale: #c8ebd3;   /* View-only link: OK to take, including early (Administer button, disabled) */
   --colour-bad-pale: #f7cdd0;    /* View-only link: too soon (Administer button, disabled) */
-  --colour-early-pale: #fbdcc6;  /* View-only link: OK to take early (Administer button, disabled) */
   --colour-early: #e8590c;       /* Regular medication OK to take early (within 2 hours of due): Administer button and text */
 
   /* Brand colours */
@@ -176,7 +175,12 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
   font-weight: 700;
   text-transform: uppercase;
 }
-.record-button .demo-label { display: block; font-size: 10px; line-height: 1.1; text-transform: lowercase; }
+/* While checking sign-in, and when signed out, show only the app title (plus the sign-in dialog). */
+body.auth-checking .app-shell > :not(.topbar),
+body.signed-out .app-shell > :not(.topbar),
+body.auth-checking #menu-button,
+body.signed-out #menu-button { display: none; }
+#account-dialog [hidden] { display: none; }
 .medication-row.interval-warning .minimum-interval,
 .medication-row.interval-warning .minimum-interval strong,
 .medication-row.interval-warning .dose-status { color: var(--colour-bad); font-weight: 700; }
@@ -188,7 +192,6 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 .medication-row.dose-early .record-button:disabled { border-color: var(--colour-disabled-border); background: var(--colour-disabled); color: var(--colour-disabled-text); cursor: not-allowed; }
 /* View-only link: Administer can't be pressed, but its pale colour still shows the status. */
 .record-button.viewer-state:disabled { border-color: var(--colour-good-pale); background: var(--colour-good-pale); color: var(--colour-good); cursor: default; }
-.medication-row.dose-early .record-button.viewer-state:disabled { border-color: var(--colour-early-pale); background: var(--colour-early-pale); color: var(--colour-early); }
 .medication-row.interval-warning .record-button.viewer-state:disabled { border-color: var(--colour-bad-pale); background: var(--colour-bad-pale); color: var(--colour-bad); }
 
 .history-section { margin-top: 30px; }

@@ -32,7 +32,8 @@ All logic lives in `app.js` as top-level functions and module-level mutable stat
 ### Data model and storage
 
 - In-app shape: `{ medications: [{ id, name, strength, quantity, schedule ('regular' | 'as-needed'), intervalHours }], doses: [{ id, medicationId, date, time }] }`. Supabase rows use snake_case (`user_id`, `interval_hours`, `medication_id`, `dose_date`, `dose_time`); `syncCloudData()`, `loadCloudData()` and `loadViewerData()` do the mapping in both directions.
-- localStorage is partitioned: `medication-record-demo-v1` holds signed-out (demo) data, and `medication-record-user-v1:<userId>` holds each signed-in account's data. `activateUser()` switches `activeStorageKey` and reloads `data`. Keep demo and account data separate.
+- There is no demo mode. Signed out (and not on a view-only link), `render()` adds `body.signed-out`, which hides everything but the title, and `showSignInScreen()` keeps the account dialog open (it can't be closed or escaped). `body.auth-checking` hides the app until the saved session has been checked. Signed out, `data` is empty and `activeStorageKey` is `''`, so nothing is saved.
+- localStorage holds each signed-in account's data under `medication-record-user-v1:<userId>`. `activateUser()` switches `activeStorageKey` and reloads `data`. (Old `medication-record-demo-v1` data may still exist on devices but is no longer used.)
 - "Starter" placeholder medications (Medication A/B/C) are removed automatically on load, both locally and in the cloud, if they have no doses.
 
 ### Cloud sync (Supabase)
