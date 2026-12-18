@@ -60,15 +60,13 @@ begin
     return null;
   end if;
 
-  -- Nested IF, not "and": new.medication_id only exists on doses, and Postgres would
-  -- reject the expression for medications even when the first condition is false.
-  if tg_table_name = 'doses' then
-    if exists (
-      select 1 from public.deleted_records
-      where table_name = 'medications' and record_id = new.medication_id::text
-    ) then
-      return null;
-    end if;
+  -- medication_id only exists on doses. Read it through to_jsonb() rather than as
+  -- new.medication_id, which Postgres rejects when this runs for the medications table.
+  if tg_table_name = 'doses' and exists (
+    select 1 from public.deleted_records
+    where table_name = 'medications' and record_id = to_jsonb(new) ->> 'medication_id'
+  ) then
+    return null;
   end if;
 
   return new;
