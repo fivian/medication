@@ -91,6 +91,9 @@ const elements = {
   menu: document.querySelector('#menu'),
   menuButton: document.querySelector('#menu-button'),
   todayButton: document.querySelector('#today-button'),
+  medicationToday: document.querySelector('#medication-today'),
+  pages: document.querySelectorAll('.page[data-page]'),
+  navButtons: document.querySelectorAll('.nav-button[data-page]'),
   historyPeriod: document.querySelector('#history-period'),
   dateHeader: document.querySelector('.date-header'),
   historyNextDay: document.querySelector('#history-next-day'),
@@ -777,7 +780,8 @@ function render() {
   const historyDateLabel = historyDate.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   elements.historyPeriod.textContent = historyIsToday ? 'Past 24 hours' : historyDateLabel;
   elements.historyNextDay.disabled = historyIsToday;
-  elements.todayButton.hidden = dateKey === todayKey && historyIsToday;
+  elements.todayButton.hidden = historyIsToday;
+  elements.medicationToday.hidden = dateKey === todayKey;
   elements.medicationFilterButtons.forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.medicationFilter === medicationFilter));
   });
@@ -1044,8 +1048,11 @@ document.querySelector('#next-day').addEventListener('click', () => {
   }
 });
 elements.todayButton.addEventListener('click', () => {
-  selectedDate = new Date();
   historyDate = new Date();
+  render();
+});
+elements.medicationToday.addEventListener('click', () => {
+  selectedDate = new Date();
   render();
 });
 document.querySelector('#history-previous-day').addEventListener('click', () => {
@@ -1061,12 +1068,32 @@ elements.historyNextDay.addEventListener('click', () => {
   }
 });
 
-document.querySelector('#history-nav').addEventListener('click', () => {
-  document.querySelector('.history-section').scrollIntoView({ behavior: 'smooth' });
+// Tabs: each .nav-button[data-page] shows the .page with the same data-page. To add a tab,
+// add a nav button and a page with a new data-page name. The last tab is remembered on this
+// device (a convenience only).
+const PAGE_STORAGE_KEY = 'medication-page';
+
+function showPage(name) {
+  const exists = Array.from(elements.pages).some(page => page.dataset.page === name);
+  const pageName = exists ? name : elements.pages[0].dataset.page;
+  elements.pages.forEach(page => { page.hidden = page.dataset.page !== pageName; });
+  elements.navButtons.forEach(button => {
+    const active = button.dataset.page === pageName;
+    button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  try { localStorage.setItem(PAGE_STORAGE_KEY, pageName); } catch {}
+}
+
+elements.navButtons.forEach(button => {
+  button.addEventListener('click', () => {
+    showPage(button.dataset.page);
+    window.scrollTo({ top: 0 });
+  });
 });
-document.querySelector('#medications-nav').addEventListener('click', () => {
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-});
+
+try { showPage(localStorage.getItem(PAGE_STORAGE_KEY) || 'medication'); } catch { showPage('medication'); }
 
 elements.menuButton.addEventListener('click', () => {
   const isOpen = elements.menuButton.getAttribute('aria-expanded') === 'true';

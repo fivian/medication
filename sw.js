@@ -1,5 +1,5 @@
-const CACHE_NAME = 'medication-v29';
-const APP_FILES = ['./', './index.html', './styles.css?v=20261218-4', './app.js?v=20261218-4', './manifest.webmanifest'];
+const CACHE_NAME = 'medication-v30';
+const APP_FILES = ['./', './index.html', './styles.css?v=20261218-5', './app.js?v=20261218-5', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)));

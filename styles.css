@@ -194,7 +194,9 @@ body.signed-out #menu-button { display: none; }
 .record-button.viewer-state:disabled { border-color: var(--colour-good-pale); background: var(--colour-good-pale); color: var(--colour-good); cursor: default; }
 .medication-row.interval-warning .record-button.viewer-state:disabled { border-color: var(--colour-bad-pale); background: var(--colour-bad-pale); color: var(--colour-bad); }
 
-.history-section { margin-top: 30px; }
+.page[hidden] { display: none; }
+.history-section { margin-top: 18px; }
+#medication-today { margin-top: 4px; }
 .history-period { margin: 0 auto 0 8px; color: var(--colour-text-muted); font-family: Arial, sans-serif; font-size: 11px; }
 .history-date-nav { display: flex; align-items: center; gap: 2px; }
 .history-date-nav .icon-button { width: 36px; height: 36px; font-size: 22px; }
@@ -226,7 +228,8 @@ body.signed-out #menu-button { display: none; }
   max-width: 720px;
   min-height: calc(72px + env(safe-area-inset-bottom, 0px));
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr; /* one equal column per tab, however many tabs there are */
   padding-bottom: env(safe-area-inset-bottom, 0px);
   transform: translateX(-50%);
   border-top: 1px solid var(--colour-line);
@@ -234,7 +237,7 @@ body.signed-out #menu-button { display: none; }
 }
 .nav-button {
   display: inline-flex;
-  width: 50%;
+  width: 100%;
   height: 72px;
   flex-direction: row;
   gap: 7px;
@@ -325,7 +328,6 @@ dialog input[type="time"]::-webkit-date-and-time-value {
 @media (max-width: 480px) {
   .app-shell { padding-inline: 14px; padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
   .bottom-nav { height: 56px; min-height: 56px; padding-bottom: 0; }
-  .bottom-nav { display: grid; grid-template-columns: 1fr 1fr; }
   .nav-button { position: relative; width: 100%; height: 56px; flex-direction: row; gap: 7px; font-size: 13px; }
   .record-button { width: 132px; min-width: 132px; white-space: nowrap; }
   .nav-button span:first-child { margin-bottom: 0; }

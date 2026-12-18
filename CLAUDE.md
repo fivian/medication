@@ -54,3 +54,7 @@ All logic lives in `app.js` as top-level functions and module-level mutable stat
 ### Other features
 
 Backup/Restore (JSON), Export CSV, a Regular / As-needed filter, separate date navigation for the medication list (`selectedDate`) and History (`historyDate`; today shows the past 24 hours, earlier days show that calendar day), Administer only enabled for today, and dose timing helpers (`doseTimingStatus`, `whenText`) that compute when a medication is next due or available. For regular medications the interval is the target time between doses and they can be taken up to `EARLY_WINDOW_HOURS` (2) early (orange Administer button); for as-needed medications the interval is a safety minimum with no early window (red button until it has passed). "Up to N times in 24 hours" schedules are stored as `schedule: 'up-to-N-daily'` (no extra column; see `maxDosesPer24Hours()`), with `intervalHours` as the minimum gap; `maxPerDayTimingStatus()` allows the next dose once that gap has passed and fewer than N doses fall in the last rolling 24 hours.
+
+### Tabs
+
+The bottom navigation switches between pages: each `.nav-button[data-page]` shows the `.page[data-page]` with the same name (`showPage()`), and the last tab is remembered in localStorage (`medication-page`). The nav grid gives every tab an equal column, so a new tab (e.g. a planned "How I feel" page) needs only a new nav button and page; `render()` still renders all pages. Medication (`selectedDate`, "Back to today") and History (`historyDate`, "Today") have independent day navigation.
