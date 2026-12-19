@@ -1783,7 +1783,35 @@ window.addEventListener('hashchange', () => {
 
 render();
 
+// Going back to the app after a while away, it should show today, not a day picked earlier
+// (or "yesterday" because midnight passed). After IDLE_RESET_MINUTES without the app being
+// used (in the background, or open but untouched), Medication and History go back to today.
+// Not while a dialog is open, so an entry being edited is never changed underneath.
+const IDLE_RESET_MINUTES = 5;
+let lastActivity = Date.now();
+
+function returnToTodayIfIdle() {
+  if (Date.now() - lastActivity < IDLE_RESET_MINUTES * 60_000) return;
+  if (document.querySelector('dialog[open]')) return;
+  const todayKey = localDateKey(new Date());
+  if (localDateKey(selectedDate) !== todayKey || localDateKey(historyDate) !== todayKey) {
+    selectedDate = new Date();
+    historyDate = new Date();
+    render();
+  }
+}
+
+['pointerdown', 'keydown'].forEach(type => document.addEventListener(type, () => {
+  returnToTodayIfIdle(); // a first tap after a long time away still lands on today
+  lastActivity = Date.now();
+}, true));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') returnToTodayIfIdle();
+  lastActivity = Date.now();
+});
+
 setInterval(() => {
+  returnToTodayIfIdle();
   // Keeps "due" states and "x min ago" up to date.
   if ((localDateKey(selectedDate) === localDateKey(new Date()) &&
       data.medications.some(medication => Number(medication.intervalHours) > 0)) ||
