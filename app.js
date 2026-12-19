@@ -15,6 +15,7 @@ const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLI
 const REMEMBER_EMAIL_KEY = 'medication-record-email';
 let currentUser = null;
 let realtimeChannel = null;
+let wellbeingChannel = null;
 // Empty while signed out: nothing is loaded or saved until someone signs in.
 let activeStorageKey = '';
 // False until the saved sign-in session has been checked, so the sign-in screen doesn't
@@ -54,21 +55,48 @@ function isStarterMedication(medication) {
   );
 }
 
-const defaultData = {
-  medications: [],
-  doses: []
-};
+// wellbeingItems: things rated 1-10 on the Wellbeing page (e.g. lumbar pain), { id, name }.
+// wellbeingRatings: { id, itemId, date, time, score (1-10), note }.
+function emptyData() {
+  return { medications: [], doses: [], wellbeingItems: [], wellbeingRatings: [] };
+}
 
-let data = { medications: [], doses: [] };
+// Data saved before wellbeing was added has no wellbeing lists.
+function withAllLists(saved) {
+  return { ...emptyData(), ...saved };
+}
+
+let data = emptyData();
 let selectedDate = new Date();
 let historyDate = new Date();
 let medicationFilter = 'regular';
+// History shows 'all', 'medication' (doses) or 'wellbeing' (ratings).
+let historyFilter = 'all';
 
 const elements = {
   appTitle: document.querySelector('#app-title'),
   medicationList: document.querySelector('#medication-list'),
   medicationFilterButtons: document.querySelectorAll('[data-medication-filter]'),
   historyList: document.querySelector('#history-list'),
+  historyFilterButtons: document.querySelectorAll('[data-history-filter]'),
+  wellbeingList: document.querySelector('#wellbeing-list'),
+  wellbeingHelp: document.querySelector('#wellbeing-help'),
+  addWellbeingItem: document.querySelector('#add-wellbeing-item'),
+  wellbeingItemDialog: document.querySelector('#wellbeing-item-dialog'),
+  wellbeingItemForm: document.querySelector('#wellbeing-item-form'),
+  wellbeingItemId: document.querySelector('#wellbeing-item-id'),
+  wellbeingItemName: document.querySelector('#wellbeing-item-name'),
+  wellbeingItemDialogTitle: document.querySelector('#wellbeing-item-dialog-title'),
+  deleteWellbeingItem: document.querySelector('#delete-wellbeing-item'),
+  ratingDialog: document.querySelector('#rating-dialog'),
+  ratingForm: document.querySelector('#rating-form'),
+  ratingId: document.querySelector('#rating-id'),
+  ratingItemName: document.querySelector('#rating-item-name'),
+  ratingScore: document.querySelector('#rating-score'),
+  ratingDate: document.querySelector('#rating-date'),
+  ratingTime: document.querySelector('#rating-time'),
+  ratingNote: document.querySelector('#rating-note'),
+  deleteRating: document.querySelector('#delete-rating'),
   dayName: document.querySelector('#day-name'),
   selectedDate: document.querySelector('#selected-date'),
   medicationDialog: document.querySelector('#medication-dialog'),
@@ -153,13 +181,13 @@ function loadData(storageKey) {
           parsed.medications = parsed.medications.filter(medication => !starterIds.has(medication.id));
           localStorage.setItem(storageKey, JSON.stringify(parsed));
         }
-        return parsed;
+        return withAllLists(parsed);
       }
     }
   } catch (error) {
     console.warn('Could not load saved medication data.', error);
   }
-  return defaultData;
+  return emptyData();
 }
 
 function saveData() {
@@ -173,7 +201,7 @@ function activateUser(user) {
   if (nextStorageKey !== activeStorageKey) {
     saveDataLocally();
     activeStorageKey = nextStorageKey;
-    data = user ? loadData(activeStorageKey) : { medications: [], doses: [] };
+    data = user ? loadData(activeStorageKey) : emptyData();
   }
   currentUser = user;
   authReady = true;
@@ -187,19 +215,107 @@ function activateUser(user) {
 //   instead of being uploaded again.
 // - pending*Deletes: records deleted on this device that still need deleting in the cloud
 //   (kept until the cloud delete succeeds, e.g. after being offline).
-// Each medication and dose keeps updatedAt: when it was last created or changed (not when it
-// was last uploaded). When this device and the cloud disagree, the more recent change wins.
+// Each record keeps updatedAt: when it was last created or changed (not when it was last
+// uploaded). When this device and the cloud disagree, the more recent change wins.
 function changedTime(isoTime) {
   const time = Date.parse(isoTime || '');
   return Number.isFinite(time) ? time : 0;
 }
+
+// Everything that syncs, parents before children. `key` is the list in `data`; `parent` and
+// `parentField` link a child (e.g. a dose) to its parent (its medication). `optional` tables
+// only exist once their SQL script has been run, so if they can't be read, medication sync
+// still goes ahead and only those records wait.
+const SYNC_TABLES = [
+  {
+    key: 'medications', table: 'medications', label: 'medications',
+    synced: 'syncedMedicationIds', pending: 'pendingMedicationDeletes',
+    toRow: (medication, userId) => ({
+      id: medication.id,
+      user_id: userId,
+      name: normalizeMedicationText(medication.name),
+      strength: normalizeMedicationText(medication.strength),
+      quantity: normalizeMedicationText(medication.quantity),
+      schedule: medication.schedule || 'as-needed',
+      interval_hours: Number(medication.intervalHours) || null,
+      updated_at: medication.updatedAt || new Date().toISOString()
+    }),
+    fromRow: row => ({
+      id: row.id,
+      name: normalizeMedicationText(row.name),
+      strength: normalizeMedicationText(row.strength),
+      quantity: normalizeMedicationText(row.quantity),
+      schedule: row.schedule || 'as-needed',
+      intervalHours: row.interval_hours || null,
+      updatedAt: row.updated_at || null
+    })
+  },
+  {
+    key: 'doses', table: 'doses', label: 'doses', parent: 'medications', parentField: 'medicationId',
+    synced: 'syncedDoseIds', pending: 'pendingDoseDeletes',
+    toRow: (dose, userId) => ({
+      id: dose.id,
+      user_id: userId,
+      medication_id: dose.medicationId,
+      dose_date: dose.date,
+      dose_time: dose.time,
+      updated_at: dose.updatedAt || new Date().toISOString()
+    }),
+    fromRow: row => ({
+      id: row.id,
+      medicationId: row.medication_id,
+      date: row.dose_date,
+      time: row.dose_time,
+      updatedAt: row.updated_at || null
+    })
+  },
+  {
+    key: 'wellbeingItems', table: 'wellbeing_items', label: 'wellbeing items', optional: true,
+    synced: 'syncedWellbeingItemIds', pending: 'pendingWellbeingItemDeletes',
+    toRow: (item, userId) => ({
+      id: item.id,
+      user_id: userId,
+      name: normalizeMedicationText(item.name),
+      updated_at: item.updatedAt || new Date().toISOString()
+    }),
+    fromRow: row => ({
+      id: row.id,
+      name: normalizeMedicationText(row.name),
+      updatedAt: row.updated_at || null
+    })
+  },
+  {
+    key: 'wellbeingRatings', table: 'wellbeing_ratings', label: 'wellbeing ratings', optional: true,
+    parent: 'wellbeingItems', parentField: 'itemId',
+    synced: 'syncedWellbeingRatingIds', pending: 'pendingWellbeingRatingDeletes',
+    toRow: (rating, userId) => ({
+      id: rating.id,
+      user_id: userId,
+      item_id: rating.itemId,
+      rating_date: rating.date,
+      rating_time: rating.time,
+      score: Number(rating.score),
+      note: normalizeMedicationText(rating.note),
+      updated_at: rating.updatedAt || new Date().toISOString()
+    }),
+    fromRow: row => ({
+      id: row.id,
+      itemId: row.item_id,
+      date: row.rating_date,
+      time: String(row.rating_time || '').slice(0, 5),
+      score: Number(row.score),
+      note: normalizeMedicationText(row.note),
+      updatedAt: row.updated_at || null
+    })
+  }
+];
 
 function syncStateKey() {
   return currentUser ? `${SYNC_STATE_PREFIX}${currentUser.id}` : '';
 }
 
 function loadSyncState() {
-  const empty = { syncedMedicationIds: [], syncedDoseIds: [], pendingMedicationDeletes: [], pendingDoseDeletes: [] };
+  const empty = Object.fromEntries(SYNC_TABLES.flatMap(config => [[config.synced, []], [config.pending, []]]));
   try {
     const saved = JSON.parse(localStorage.getItem(syncStateKey()) || 'null');
     return saved ? { ...empty, ...saved } : empty;
@@ -212,11 +328,13 @@ function saveSyncState(state) {
   if (syncStateKey()) localStorage.setItem(syncStateKey(), JSON.stringify(state));
 }
 
-function queueCloudDelete({ medicationIds = [], doseIds = [] }) {
+// ids: { medications: [...], doses: [...], wellbeingItems: [...], wellbeingRatings: [...] }
+function queueCloudDelete(ids) {
   if (!currentUser || isViewer) return;
   const state = loadSyncState();
-  state.pendingMedicationDeletes = Array.from(new Set([...state.pendingMedicationDeletes, ...medicationIds]));
-  state.pendingDoseDeletes = Array.from(new Set([...state.pendingDoseDeletes, ...doseIds]));
+  for (const config of SYNC_TABLES) {
+    if (ids[config.key]?.length) state[config.pending] = Array.from(new Set([...state[config.pending], ...ids[config.key]]));
+  }
   saveSyncState(state);
 }
 
@@ -237,6 +355,10 @@ function setSyncProblem(message) {
   render();
 }
 
+function missingTableText(config) {
+  return `Could not reach the ${config.label} in the cloud. Has supabase/wellbeing.sql been run in Supabase?`;
+}
+
 async function performCloudSync() {
   if (!currentUser || isViewer) return;
   const userId = currentUser.id;
@@ -247,63 +369,73 @@ async function performCloudSync() {
     problems.push(`${text} ${error?.message || ''}`.trim());
   };
 
-  // 1. Send deletes made on this device. Doses go first because they belong to medications.
-  if (state.pendingDoseDeletes.length) {
-    const { error } = await supabaseClient.from('doses').delete().eq('user_id', userId).in('id', state.pendingDoseDeletes);
-    if (error) reportProblem('Could not delete doses from the cloud.', error);
-    else state.pendingDoseDeletes = [];
-  }
-  if (state.pendingMedicationDeletes.length) {
-    const { error } = await supabaseClient.from('medications').delete().eq('user_id', userId).in('id', state.pendingMedicationDeletes);
-    if (error) reportProblem('Could not delete medications from the cloud.', error);
-    else state.pendingMedicationDeletes = [];
+  // 1. Send deletes made on this device. Children go first because they belong to parents.
+  for (const config of [...SYNC_TABLES].reverse()) {
+    if (!state[config.pending].length) continue;
+    const { error } = await supabaseClient.from(config.table).delete().eq('user_id', userId).in('id', state[config.pending]);
+    if (error) reportProblem(`Could not delete ${config.label} from the cloud.`, error);
+    else state[config.pending] = [];
   }
   saveSyncState(state);
 
-  // 2. Find out what is in the cloud now. If that fails (e.g. offline), try again next time.
-  const [
-    { data: cloudMedications, error: medicationError },
-    { data: cloudDoses, error: doseError },
-    { data: deletedRecords, error: deletedError }
-  ] = await Promise.all([
-    supabaseClient.from('medications').select('id, updated_at').eq('user_id', userId),
-    supabaseClient.from('doses').select('id, updated_at').eq('user_id', userId),
-    supabaseClient.from('deleted_records').select('table_name, record_id').eq('user_id', userId)
+  // 2. Find out what is in the cloud now. If medications can't be read (e.g. offline), try
+  //    again next time. A table that can't be read is left alone: nothing in it is dropped
+  //    or uploaded.
+  const [deletedResult, ...tableResults] = await Promise.all([
+    supabaseClient.from('deleted_records').select('table_name, record_id').eq('user_id', userId),
+    ...SYNC_TABLES.map(config => supabaseClient.from(config.table).select('id, updated_at').eq('user_id', userId))
   ]);
   if (currentUser?.id !== userId) return;
-  if (medicationError || doseError) {
-    console.warn('Could not check cloud medication data.', medicationError || doseError);
+  const coreError = tableResults.find((result, index) => !SYNC_TABLES[index].optional && result.error)?.error;
+  if (coreError) {
+    console.warn('Could not check cloud medication data.', coreError);
     // Offline is normal: changes stay on this device and are sent next time.
-    if (navigator.onLine) setSyncProblem(`Could not reach the cloud. ${(medicationError || doseError).message || ''}`.trim());
+    if (navigator.onLine) setSyncProblem(`Could not reach the cloud. ${coreError.message || ''}`.trim());
     return;
   }
   // deleted_records only exists once supabase/deleted-records.sql has been run.
-  if (deletedError) console.warn('Could not check deleted records.', deletedError);
-  const cloudMedicationIds = new Set(cloudMedications.map(row => row.id));
-  const cloudDoseIds = new Set(cloudDoses.map(row => row.id));
-  const cloudMedicationChanged = new Map(cloudMedications.map(row => [row.id, changedTime(row.updated_at)]));
-  const cloudDoseChanged = new Map(cloudDoses.map(row => [row.id, changedTime(row.updated_at)]));
-  const deletedMedicationIds = new Set((deletedRecords || [])
-    .filter(row => row.table_name === 'medications').map(row => row.record_id));
-  const deletedDoseIds = new Set((deletedRecords || [])
-    .filter(row => row.table_name === 'doses').map(row => row.record_id));
+  if (deletedResult.error) console.warn('Could not check deleted records.', deletedResult.error);
+  const deletedIds = table => new Set((deletedResult.data || [])
+    .filter(row => row.table_name === table).map(row => row.record_id));
+
+  const cloud = {};
+  SYNC_TABLES.forEach((config, index) => {
+    const { data: rows, error } = tableResults[index];
+    if (error) {
+      // Only the optional (wellbeing) tables get here. Only worth a notice if there's
+      // something on this device waiting to go up.
+      if (data[config.key].length || state[config.pending].length) reportProblem(missingTableText(config), error);
+      return;
+    }
+    cloud[config.key] = {
+      ids: new Set(rows.map(row => row.id)),
+      changed: new Map(rows.map(row => [row.id, changedTime(row.updated_at)])),
+      deleted: deletedIds(config.table)
+    };
+  });
 
   // 3. Drop records that were deleted on another device: ones recorded as deleted in the
-  //    cloud, and ones this device had synced before that are no longer in the cloud.
-  const syncedMedicationIds = new Set(state.syncedMedicationIds);
-  const syncedDoseIds = new Set(state.syncedDoseIds);
-  const keptMedications = data.medications.filter(medication =>
-    !deletedMedicationIds.has(String(medication.id)) &&
-    (cloudMedicationIds.has(medication.id) || !syncedMedicationIds.has(medication.id)));
-  const keptMedicationIds = new Set(keptMedications.map(medication => medication.id));
-  const droppedMedicationIds = new Set(data.medications
-    .filter(medication => !keptMedicationIds.has(medication.id)).map(medication => medication.id));
-  const keptDoses = data.doses.filter(dose =>
-    !deletedDoseIds.has(String(dose.id)) &&
-    !droppedMedicationIds.has(dose.medicationId) &&
-    (cloudDoseIds.has(dose.id) || !syncedDoseIds.has(dose.id)));
-  if (keptMedications.length !== data.medications.length || keptDoses.length !== data.doses.length) {
-    data = { medications: keptMedications, doses: keptDoses };
+  //    cloud, ones this device had synced before that are no longer in the cloud, and
+  //    children of dropped parents.
+  const dropped = {};
+  let anyDropped = false;
+  for (const config of SYNC_TABLES) {
+    const cloudTable = cloud[config.key];
+    if (!cloudTable) continue;
+    const synced = new Set(state[config.synced]);
+    const droppedParents = config.parent ? dropped[config.parent] || new Set() : new Set();
+    const kept = data[config.key].filter(record =>
+      !cloudTable.deleted.has(String(record.id)) &&
+      !(config.parent && droppedParents.has(record[config.parentField])) &&
+      (cloudTable.ids.has(record.id) || !synced.has(record.id)));
+    const keptIds = new Set(kept.map(record => record.id));
+    dropped[config.key] = new Set(data[config.key].filter(record => !keptIds.has(record.id)).map(record => record.id));
+    if (kept.length !== data[config.key].length) {
+      data = { ...data, [config.key]: kept };
+      anyDropped = true;
+    }
+  }
+  if (anyDropped) {
     saveDataLocally();
     render();
   }
@@ -311,47 +443,25 @@ async function performCloudSync() {
   // 4. Upload records that are new, or that were changed on this device more recently than
   //    the cloud copy. Uploading everything would let a device with an out-of-date copy
   //    overwrite changes made elsewhere. Upserting never deletes anything in the cloud.
-  const needsUpload = (record, cloudChanged) =>
-    !cloudChanged.has(record.id) || changedTime(record.updatedAt) > cloudChanged.get(record.id);
-  const medications = data.medications
-    .filter(medication => needsUpload(medication, cloudMedicationChanged))
-    .map(medication => ({
-      id: medication.id,
-      user_id: currentUser.id,
-      name: normalizeMedicationText(medication.name),
-      strength: normalizeMedicationText(medication.strength),
-      quantity: normalizeMedicationText(medication.quantity),
-      schedule: medication.schedule || 'as-needed',
-      interval_hours: Number(medication.intervalHours) || null,
-      updated_at: medication.updatedAt || new Date().toISOString()
-    }));
-  const doses = data.doses
-    .filter(dose => needsUpload(dose, cloudDoseChanged))
-    .map(dose => ({
-      id: dose.id,
-      user_id: currentUser.id,
-      medication_id: dose.medicationId,
-      dose_date: dose.date,
-      dose_time: dose.time,
-      updated_at: dose.updatedAt || new Date().toISOString()
-    }));
-
-  if (medications.length) {
-    const { error } = await supabaseClient.from('medications').upsert(medications);
-    if (error) reportProblem('Could not save medications to the cloud.', error);
-    else medications.forEach(row => cloudMedicationIds.add(row.id));
-  }
-  if (doses.length) {
-    const { error } = await supabaseClient.from('doses').upsert(doses);
-    if (error) reportProblem('Could not save doses to the cloud.', error);
-    else doses.forEach(row => cloudDoseIds.add(row.id));
+  //    Parents go first, so a new dose's medication is already there.
+  for (const config of SYNC_TABLES) {
+    const cloudTable = cloud[config.key];
+    if (!cloudTable) continue;
+    const rows = data[config.key]
+      .filter(record => !cloudTable.changed.has(record.id) || changedTime(record.updatedAt) > cloudTable.changed.get(record.id))
+      .map(record => config.toRow(record, userId));
+    if (!rows.length) continue;
+    const { error } = await supabaseClient.from(config.table).upsert(rows);
+    if (error) reportProblem(`Could not save ${config.label} to the cloud.`, error);
+    else rows.forEach(row => cloudTable.ids.add(row.id));
   }
 
   if (currentUser?.id !== userId) return;
   setSyncProblem(problems.join(' '));
   const latestState = loadSyncState();
-  latestState.syncedMedicationIds = Array.from(cloudMedicationIds);
-  latestState.syncedDoseIds = Array.from(cloudDoseIds);
+  for (const config of SYNC_TABLES) {
+    if (cloud[config.key]) latestState[config.synced] = Array.from(cloud[config.key].ids);
+  }
   saveSyncState(latestState);
 }
 
@@ -369,24 +479,31 @@ async function loadCloudData() {
   if (!currentUser || isViewer) return;
   const userId = currentUser.id;
 
-  const [{ data: medications, error: medicationError }, { data: doses, error: doseError }] = await Promise.all([
-    supabaseClient.from('medications').select('*').eq('user_id', userId).order('name'),
-    supabaseClient.from('doses').select('*').eq('user_id', userId)
-  ]);
+  const results = await Promise.all(SYNC_TABLES.map(config => {
+    const query = supabaseClient.from(config.table).select('*').eq('user_id', userId);
+    return config.key === 'medications' ? query.order('name') : query;
+  }));
 
   if (currentUser?.id !== userId) return;
-  if (medicationError || doseError) {
-    console.warn('Could not load cloud medication data.', medicationError || doseError);
+  const coreError = results.find((result, index) => !SYNC_TABLES[index].optional && result.error)?.error;
+  if (coreError) {
+    console.warn('Could not load cloud medication data.', coreError);
     return;
   }
+  const rowsFor = key => {
+    const result = results[SYNC_TABLES.findIndex(config => config.key === key)];
+    if (result.error) console.warn(`Could not load cloud ${key}.`, result.error);
+    return result.error ? null : result.data || [];
+  };
 
-  const starterCloudIds = new Set((medications || [])
+  const medications = rowsFor('medications');
+  const doses = rowsFor('doses');
+  const starterCloudIds = new Set(medications
     .filter(medication => isStarterMedication({
       ...medication,
       intervalHours: medication.interval_hours
-    }) && !(doses || []).some(dose => dose.medication_id === medication.id))
+    }) && !doses.some(dose => dose.medication_id === medication.id))
     .map(medication => medication.id));
-  const cloudMedications = (medications || []).filter(medication => !starterCloudIds.has(medication.id));
 
   if (starterCloudIds.size) {
     const { error } = await supabaseClient.from('medications')
@@ -396,52 +513,28 @@ async function loadCloudData() {
     if (error) console.warn('Could not remove starter medications from cloud data.', error);
   }
 
-  // Skip records deleted on this device whose cloud delete hasn't gone through yet.
-  const { pendingMedicationDeletes, pendingDoseDeletes } = loadSyncState();
-  const pendingMedicationIds = new Set(pendingMedicationDeletes);
-  const pendingDoseIds = new Set(pendingDoseDeletes);
-
-  if (cloudMedications.length || (doses || []).length) {
-    const mergedMedications = new Map(data.medications.map(medication => [medication.id, medication]));
-    // Keep this device's copy if it was changed more recently than the cloud copy
-    // (e.g. edited here and not uploaded yet).
-    const localIsNewer = (local, cloudRow) =>
-      local && changedTime(local.updatedAt) > changedTime(cloudRow.updated_at);
-    for (const medication of cloudMedications) {
-      if (pendingMedicationIds.has(medication.id)) continue;
-      if (localIsNewer(mergedMedications.get(medication.id), medication)) continue;
-      mergedMedications.set(medication.id, {
-        id: medication.id,
-        name: normalizeMedicationText(medication.name),
-        strength: normalizeMedicationText(medication.strength),
-        quantity: normalizeMedicationText(medication.quantity),
-        schedule: medication.schedule || 'as-needed',
-        intervalHours: medication.interval_hours || null,
-        updatedAt: medication.updated_at || null
-      });
+  // Skip records deleted on this device whose cloud delete hasn't gone through yet, and keep
+  // this device's copy if it was changed more recently than the cloud copy (e.g. edited here
+  // and not uploaded yet).
+  const state = loadSyncState();
+  const merged = { ...data };
+  for (const config of SYNC_TABLES) {
+    const rows = config.key === 'medications'
+      ? medications.filter(row => !starterCloudIds.has(row.id))
+      : rowsFor(config.key);
+    if (!rows) continue;
+    const pending = new Set(state[config.pending]);
+    const records = new Map(data[config.key].map(record => [record.id, record]));
+    for (const row of rows) {
+      if (pending.has(row.id)) continue;
+      const local = records.get(row.id);
+      if (local && changedTime(local.updatedAt) > changedTime(row.updated_at)) continue;
+      records.set(row.id, config.fromRow(row));
     }
-
-    const mergedDoses = new Map(data.doses.map(dose => [dose.id, dose]));
-    for (const dose of doses || []) {
-      if (pendingDoseIds.has(dose.id)) continue;
-      if (localIsNewer(mergedDoses.get(dose.id), dose)) continue;
-      mergedDoses.set(dose.id, {
-        id: dose.id,
-        medicationId: dose.medication_id,
-        date: dose.dose_date,
-        time: dose.dose_time,
-        updatedAt: dose.updated_at || null
-      });
-    }
-
-    data = {
-      medications: Array.from(mergedMedications.values()),
-      doses: Array.from(mergedDoses.values())
-    };
-    await syncCloudData();
-  } else {
-    await syncCloudData();
+    merged[config.key] = Array.from(records.values());
   }
+  data = merged;
+  await syncCloudData();
   saveDataLocally();
   render();
 }
@@ -452,33 +545,29 @@ function saveDataLocally() {
 }
 
 async function loadViewerData() {
-  const { data: shared, error } = await supabaseClient.rpc('get_shared_medications', { p_token: viewToken });
+  const [{ data: shared, error }, { data: wellbeing, error: wellbeingError }] = await Promise.all([
+    supabaseClient.rpc('get_shared_medications', { p_token: viewToken }),
+    supabaseClient.rpc('get_shared_wellbeing', { p_token: viewToken })
+  ]);
   viewerLoading = false;
   if (error || !shared) {
     if (error) console.warn('Could not load shared medication data.', error);
     viewerLoadFailed = true;
-    data = { medications: [], doses: [] };
+    data = emptyData();
     render();
     return;
   }
+  // get_shared_wellbeing only exists once supabase/wellbeing.sql has been run.
+  if (wellbeingError) console.warn('Could not load shared wellbeing data.', wellbeingError);
 
   viewerLoadFailed = false;
   viewerOwnerName = String(shared.owner || '');
+  const [medicationTable, doseTable, itemTable, ratingTable] = SYNC_TABLES;
   data = {
-    medications: (shared.medications || []).map(medication => ({
-      id: medication.id,
-      name: normalizeMedicationText(medication.name),
-      strength: normalizeMedicationText(medication.strength),
-      quantity: normalizeMedicationText(medication.quantity),
-      schedule: medication.schedule || 'as-needed',
-      intervalHours: medication.interval_hours || null
-    })),
-    doses: (shared.doses || []).map(dose => ({
-      id: dose.id,
-      medicationId: dose.medication_id,
-      date: dose.dose_date,
-      time: dose.dose_time
-    }))
+    medications: (shared.medications || []).map(medicationTable.fromRow),
+    doses: (shared.doses || []).map(doseTable.fromRow),
+    wellbeingItems: (wellbeing?.items || []).map(itemTable.fromRow),
+    wellbeingRatings: (wellbeing?.ratings || []).map(ratingTable.fromRow)
   };
   render();
 }
@@ -618,12 +707,19 @@ function maxPerDayTimingStatus(medication, maxDoses) {
 
   // The next dose is allowed when the minimum gap has passed and, if N doses have been
   // taken in the last 24 hours, when the earliest of those N is more than 24 hours old.
-  let availableAt = latestTime === undefined ? 0 : latestTime + intervalHours * 60 * 60 * 1000;
-  if (recentTimes.length >= maxDoses) {
-    availableAt = Math.max(availableAt, recentTimes[recentTimes.length - maxDoses] + 24 * 60 * 60 * 1000);
-  }
+  const gapEndsAt = latestTime === undefined ? 0 : latestTime + intervalHours * 60 * 60 * 1000;
+  const limitEndsAt = recentTimes.length >= maxDoses
+    ? recentTimes[recentTimes.length - maxDoses] + 24 * 60 * 60 * 1000
+    : 0;
+  const availableAt = Math.max(gapEndsAt, limitEndsAt);
   const remainingMinutes = Math.max(0, Math.ceil((availableAt - now) / 60000));
-  const countText = `${recentTimes.length} of ${maxDoses} in the last 24 hours`;
+  // The card counts doses from midnight ("1 of 3 administrations today"), but the limit is
+  // any 24 hours, so when that is what's holding the next dose back, say so.
+  let label = 'Due';
+  if (remainingMinutes > 0) {
+    label = `Available from ${whenText(new Date(availableAt))}`;
+    if (limitEndsAt > gapEndsAt) label += ` · ${recentTimes.length} doses in the last 24 hours`;
+  }
 
   return {
     intervalHours,
@@ -631,8 +727,8 @@ function maxPerDayTimingStatus(medication, maxDoses) {
     isDue: remainingMinutes === 0,
     isEarly: false,
     isTooSoon: remainingMinutes > 0,
-    doseCountText: countText,
-    label: remainingMinutes > 0 ? `Available from ${whenText(new Date(availableAt))}` : 'Due'
+    maxDoses,
+    label
   };
 }
 
@@ -717,8 +813,12 @@ function updateUserIdentity() {
 
 function elapsedSinceDose(medicationId) {
   const latest = latestDose(medicationId);
-  if (!latest) return 'Not recorded';
-  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(latest.date, latest.time).getTime()) / 60000));
+  return latest ? timeAgo(latest.date, latest.time) : 'Not recorded';
+}
+
+// "Just now", "25 min ago", "2 hr 5 min ago", "3 days ago".
+function timeAgo(dateKey, time) {
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parseDateTime(dateKey, time).getTime()) / 60000));
   if (elapsedMinutes < 1) return 'Just now';
   if (elapsedMinutes < 60) return `${elapsedMinutes} min ago`;
   const hours = Math.floor(elapsedMinutes / 60);
@@ -742,6 +842,52 @@ function lastTakenText(medicationId) {
   if (latest.date === todayKey) return latest.time;
   if (latest.date === localDateKey(yesterday)) return 'Yesterday';
   return new Date(`${latest.date}T${latest.time}`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+function wellbeingItemName(id) {
+  return data.wellbeingItems.find(item => item.id === id)?.name || 'Unknown';
+}
+
+function latestRating(itemId) {
+  return data.wellbeingRatings
+    .filter(rating => rating.itemId === itemId)
+    .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))[0] || null;
+}
+
+// Buttons 1 to 10. attributes(score) adds data-* attributes to each button.
+function scoreButtonsHtml(attributes, selectedScore = 0) {
+  return Array.from({ length: 10 }, (_, index) => index + 1).map(score =>
+    `<button class="score-button${score === selectedScore ? ' is-last' : ''}" type="button" ${attributes(score)}>${score}</button>`
+  ).join('');
+}
+
+function renderWellbeing() {
+  elements.addWellbeingItem.hidden = isViewer;
+  elements.wellbeingHelp.hidden = isViewer || !data.wellbeingItems.length;
+  const items = [...data.wellbeingItems].sort((a, b) => a.name.localeCompare(b.name));
+  elements.wellbeingList.innerHTML = items.length
+    ? items.map(item => {
+        const latest = latestRating(item.id);
+        return `<article class="medication-row wellbeing-row">
+          <div class="medication-heading">
+            <h3>${isViewer
+              ? escapeHtml(item.name)
+              : `<button class="text-button medication-edit-button" type="button" data-edit-wellbeing-item="${item.id}" title="Rename or delete">${escapeHtml(item.name)}</button>`}</h3>
+          </div>
+          <div class="wellbeing-body">
+            <p class="last-taken">Last rated: <strong>${latest ? `${latest.score} / 10` : 'Not recorded'}</strong>${latest ? ` · ${escapeHtml(timeAgo(latest.date, latest.time))}` : ''}</p>
+            ${latest?.note ? `<p class="medication-details">${escapeHtml(latest.note)}</p>` : ''}
+            ${isViewer ? '' : `<div class="score-picker" role="group" aria-label="Rate ${escapeHtml(item.name)} now">
+              ${scoreButtonsHtml(score => `data-rate-item="${item.id}" data-score="${score}" aria-label="${score} out of 10"`, latest?.score)}
+            </div>`}
+          </div>
+        </article>`;
+      }).join('')
+    : viewerLoading
+      ? '<p class="empty-state">Loading shared records...</p>'
+      : isViewer
+        ? '<p class="empty-state">No wellbeing ratings have been shared.</p>'
+        : '<p class="empty-state">Nothing to rate yet. Choose + Add to add something to rate from 1 to 10, such as lumbar pain.</p>';
 }
 
 function render() {
@@ -771,11 +917,15 @@ function render() {
   const now = Date.now();
   const historyDateKey = localDateKey(historyDate);
   const historyIsToday = historyDateKey === todayKey;
-  const historyDoses = data.doses
-    .map(dose => ({ dose, timestamp: parseDateTime(dose.date, dose.time).getTime() }))
-    .filter(({ dose, timestamp }) => historyIsToday
+  // Doses and wellbeing ratings together, newest first, filtered by the toggle at the top.
+  const historyEntries = [
+    ...(historyFilter === 'wellbeing' ? [] : data.doses.map(record => ({ kind: 'dose', record }))),
+    ...(historyFilter === 'medication' ? [] : data.wellbeingRatings.map(record => ({ kind: 'rating', record })))
+  ]
+    .map(entry => ({ ...entry, timestamp: parseDateTime(entry.record.date, entry.record.time).getTime() }))
+    .filter(({ record, timestamp }) => historyIsToday
       ? timestamp > now - 24 * 60 * 60 * 1000 && timestamp <= now
-      : dose.date === historyDateKey)
+      : record.date === historyDateKey)
     .sort((a, b) => b.timestamp - a.timestamp);
   const historyDateLabel = historyDate.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   elements.historyPeriod.textContent = historyIsToday ? 'Past 24 hours' : historyDateLabel;
@@ -785,6 +935,10 @@ function render() {
   elements.medicationFilterButtons.forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.medicationFilter === medicationFilter));
   });
+  elements.historyFilterButtons.forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.historyFilter === historyFilter));
+  });
+  renderWellbeing();
 
   const visibleMedications = data.medications.filter(medication =>
     medicationFilter === 'as-needed'
@@ -836,9 +990,10 @@ function render() {
               <p class="schedule-label">${escapeHtml(scheduleLabel(medication))}</p>
               <p class="dose-status${doseDue ? ' due' : ''}${intervalWarning ? ' interval-warning' : ''}">${escapeHtml(timing.label)}</p>
               <p class="minimum-interval">${hasTargetInterval ? 'Time between doses' : 'Min. time between doses'}: <strong>${timing.intervalHours} hour${timing.intervalHours === 1 ? '' : 's'}</strong></p>
-              ${timing.doseCountText ? `<p class="minimum-interval">Doses: <strong>${escapeHtml(timing.doseCountText)}</strong></p>` : ''}
               <p class="last-taken">Last administered: <strong>${escapeHtml(lastTaken)}</strong></p>
-              ${dateKey === todayKey && medicationDoses.length ? `<p class="dose-count">${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'} today</p>` : ''}
+              ${dateKey === todayKey && (medicationDoses.length || timing.maxDoses)
+                ? `<p class="dose-count">${timing.maxDoses ? `${medicationDoses.length} of ${timing.maxDoses} administrations` : `${medicationDoses.length} administration${medicationDoses.length === 1 ? '' : 's'}`} today</p>`
+                : ''}
             </div>
             ${isViewer ? `<div class="medication-action">
               <button class="record-button${dateKey === todayKey ? ' viewer-state' : ''}" type="button" disabled title="View only" aria-label="${escapeHtml(medication.name)}: ${intervalWarning ? 'not available yet' : 'OK to take'} (view only)">
@@ -860,22 +1015,33 @@ function render() {
         ? `<p class="empty-state">No ${medicationFilter === 'as-needed' ? 'as-needed' : 'regular'} medications added yet.</p>`
         : '<p class="empty-state">No medications added yet.</p>';
 
-  elements.historyList.innerHTML = historyDoses.length
-    ? historyDoses.map(({ dose }) => {
-        const medication = data.medications.find(item => item.id === dose.medicationId);
-        const details = medication ? [medication.strength, medication.quantity].filter(Boolean).join(' · ') : '';
-        const doseDateTime = parseDateTime(dose.date, dose.time);
-        const displayDate = doseDateTime.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
-        const displayTime = doseDateTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-        return `<article class="history-row${isViewer ? ' view-only' : ''}">
-          <time datetime="${escapeHtml(`${dose.date}T${dose.time}`)}">${escapeHtml(`${displayDate} ${displayTime}`)}</time>
-          <p>${escapeHtml(medicationName(dose.medicationId))}${details ? `<small>${escapeHtml(details)}</small>` : ''}</p>
-          ${isViewer ? '' : `<button type="button" data-edit-dose="${dose.id}" aria-label="Edit or delete entry">•••</button>`}
+  const historyNothing = historyFilter === 'medication' ? 'No medication recorded'
+    : historyFilter === 'wellbeing' ? 'No wellbeing ratings recorded' : 'Nothing recorded';
+  elements.historyList.innerHTML = historyEntries.length
+    ? historyEntries.map(({ kind, record }) => {
+        const entryDateTime = parseDateTime(record.date, record.time);
+        const displayDate = entryDateTime.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
+        const displayTime = entryDateTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        let description;
+        let editAttribute;
+        if (kind === 'rating') {
+          description = `${escapeHtml(wellbeingItemName(record.itemId))} <span class="score-badge">${escapeHtml(String(record.score))} / 10</span>${record.note ? `<small>${escapeHtml(record.note)}</small>` : ''}`;
+          editAttribute = `data-edit-rating="${record.id}"`;
+        } else {
+          const medication = data.medications.find(item => item.id === record.medicationId);
+          const details = medication ? [medication.strength, medication.quantity].filter(Boolean).join(' · ') : '';
+          description = `${escapeHtml(medicationName(record.medicationId))}${details ? `<small>${escapeHtml(details)}</small>` : ''}`;
+          editAttribute = `data-edit-dose="${record.id}"`;
+        }
+        return `<article class="history-row ${kind === 'rating' ? 'rating-entry' : 'dose-entry'}${isViewer ? ' view-only' : ''}">
+          <time datetime="${escapeHtml(`${record.date}T${record.time}`)}">${escapeHtml(`${displayDate} ${displayTime}`)}</time>
+          <p>${description}</p>
+          ${isViewer ? '' : `<button type="button" ${editAttribute} aria-label="Edit or delete entry">•••</button>`}
         </article>`;
       }).join('')
     : `<p class="empty-state">${historyIsToday
-        ? 'No medication recorded in the past 24 hours.'
-        : `No medication recorded on ${escapeHtml(historyDateLabel)}.`}</p>`;
+        ? `${historyNothing} in the past 24 hours.`
+        : `${historyNothing} on ${escapeHtml(historyDateLabel)}.`}</p>`;
 }
 
 function openMedicationDialog(medicationId = '') {
@@ -967,8 +1133,8 @@ elements.deleteMedication.addEventListener('click', () => {
   const name = medicationName(id);
   if (!confirm(`Delete ${name}? Its recorded history will also be deleted.`)) return;
   queueCloudDelete({
-    medicationIds: [id],
-    doseIds: data.doses.filter(dose => dose.medicationId === id).map(dose => dose.id)
+    medications: [id],
+    doses: data.doses.filter(dose => dose.medicationId === id).map(dose => dose.id)
   });
   data.medications = data.medications.filter(item => item.id !== id);
   data.doses = data.doses.filter(dose => dose.medicationId !== id);
@@ -998,11 +1164,154 @@ elements.medicationList.addEventListener('click', event => {
 
 elements.historyList.addEventListener('click', event => {
   if (isViewer) return;
+  const ratingButton = event.target.closest('[data-edit-rating]');
+  if (ratingButton) {
+    const rating = data.wellbeingRatings.find(item => item.id === ratingButton.dataset.editRating);
+    if (rating) openRatingDialog(rating.itemId, rating.id);
+    return;
+  }
   const button = event.target.closest('[data-edit-dose]');
   if (!button) return;
   const dose = data.doses.find(item => item.id === button.dataset.editDose);
   if (dose) openDoseDialog(dose.medicationId, dose.id);
 });
+
+elements.historyFilterButtons.forEach(button => {
+  button.addEventListener('click', () => {
+    historyFilter = button.dataset.historyFilter;
+    render();
+  });
+});
+
+// Wellbeing: things to rate (e.g. lumbar pain) and their 1-10 ratings.
+function currentTimeText(date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function openWellbeingItemDialog(itemId = '') {
+  const item = data.wellbeingItems.find(entry => entry.id === itemId);
+  elements.wellbeingItemId.value = item?.id || '';
+  elements.wellbeingItemName.value = item?.name || '';
+  elements.wellbeingItemDialogTitle.textContent = item ? 'Rename or delete' : 'Add to Wellbeing';
+  elements.deleteWellbeingItem.hidden = !item;
+  elements.wellbeingItemDialog.showModal();
+  elements.wellbeingItemName.focus();
+}
+
+function setRatingScore(score) {
+  elements.ratingScore.dataset.score = String(score || '');
+  elements.ratingScore.querySelectorAll('[data-pick-score]').forEach(button => {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.pickScore) === score));
+  });
+}
+
+// New rating (itemId and the score tapped) or edit an existing one (ratingId).
+function openRatingDialog(itemId, ratingId = '', score = 0) {
+  const rating = data.wellbeingRatings.find(entry => entry.id === ratingId);
+  const now = new Date();
+  elements.ratingId.value = rating?.id || '';
+  elements.ratingForm.dataset.itemId = rating?.itemId || itemId;
+  elements.ratingItemName.textContent = wellbeingItemName(rating?.itemId || itemId);
+  setRatingScore(rating ? Number(rating.score) : score);
+  elements.ratingDate.value = rating?.date || localDateKey(now);
+  elements.ratingTime.value = rating?.time || currentTimeText(now);
+  elements.ratingNote.value = rating?.note || '';
+  elements.deleteRating.hidden = !rating;
+  elements.ratingDialog.showModal();
+}
+
+elements.ratingScore.innerHTML = scoreButtonsHtml(score => `data-pick-score="${score}" aria-pressed="false"`);
+elements.ratingScore.addEventListener('click', event => {
+  const button = event.target.closest('[data-pick-score]');
+  if (button) setRatingScore(Number(button.dataset.pickScore));
+});
+
+elements.addWellbeingItem.addEventListener('click', () => {
+  if (!isViewer && currentUser) openWellbeingItemDialog();
+});
+
+elements.wellbeingList.addEventListener('click', event => {
+  if (isViewer) return;
+  const editButton = event.target.closest('[data-edit-wellbeing-item]');
+  if (editButton) openWellbeingItemDialog(editButton.dataset.editWellbeingItem);
+  const scoreButton = event.target.closest('[data-rate-item]');
+  if (scoreButton) openRatingDialog(scoreButton.dataset.rateItem, '', Number(scoreButton.dataset.score));
+});
+
+elements.wellbeingItemName.addEventListener('blur', () => {
+  elements.wellbeingItemName.value = normalizeMedicationText(elements.wellbeingItemName.value);
+});
+
+elements.wellbeingItemForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (isViewer) return;
+  const id = elements.wellbeingItemId.value;
+  const item = {
+    id: id || crypto.randomUUID(),
+    name: normalizeMedicationText(elements.wellbeingItemName.value),
+    updatedAt: new Date().toISOString()
+  };
+  if (!item.name) return;
+  if (id) data.wellbeingItems = data.wellbeingItems.map(entry => entry.id === id ? item : entry);
+  else data.wellbeingItems.push(item);
+  saveData();
+  elements.wellbeingItemDialog.close();
+  render();
+});
+
+elements.deleteWellbeingItem.addEventListener('click', () => {
+  if (isViewer) return;
+  const id = elements.wellbeingItemId.value;
+  if (!confirm(`Delete ${wellbeingItemName(id)}? All its ratings will also be deleted.`)) return;
+  queueCloudDelete({
+    wellbeingItems: [id],
+    wellbeingRatings: data.wellbeingRatings.filter(rating => rating.itemId === id).map(rating => rating.id)
+  });
+  data.wellbeingItems = data.wellbeingItems.filter(item => item.id !== id);
+  data.wellbeingRatings = data.wellbeingRatings.filter(rating => rating.itemId !== id);
+  saveData();
+  elements.wellbeingItemDialog.close();
+  render();
+});
+
+elements.ratingForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (isViewer) return;
+  const score = Number(elements.ratingScore.dataset.score);
+  if (!(score >= 1 && score <= 10)) {
+    alert('Choose a rating from 1 to 10.');
+    return;
+  }
+  const id = elements.ratingId.value;
+  const rating = {
+    id: id || crypto.randomUUID(),
+    itemId: elements.ratingForm.dataset.itemId,
+    date: elements.ratingDate.value,
+    time: elements.ratingTime.value,
+    score,
+    note: normalizeMedicationText(elements.ratingNote.value),
+    updatedAt: new Date().toISOString()
+  };
+  if (id) data.wellbeingRatings = data.wellbeingRatings.map(entry => entry.id === id ? rating : entry);
+  else data.wellbeingRatings.push(rating);
+  saveData();
+  elements.ratingDialog.close();
+  render();
+});
+
+elements.deleteRating.addEventListener('click', () => {
+  if (isViewer) return;
+  if (!confirm('Delete this rating?')) return;
+  const id = elements.ratingId.value;
+  queueCloudDelete({ wellbeingRatings: [id] });
+  data.wellbeingRatings = data.wellbeingRatings.filter(rating => rating.id !== id);
+  saveData();
+  elements.ratingDialog.close();
+  render();
+});
+
+document.querySelector('#close-wellbeing-item').addEventListener('click', () => elements.wellbeingItemDialog.close());
+document.querySelector('#close-rating').addEventListener('click', () => elements.ratingDialog.close());
 
 elements.doseForm.addEventListener('submit', event => {
   event.preventDefault();
@@ -1028,7 +1337,7 @@ elements.doseForm.addEventListener('submit', event => {
 
 document.querySelector('#delete-dose').addEventListener('click', () => {
   if (!confirm('Delete this recorded entry?')) return;
-  queueCloudDelete({ doseIds: [elements.doseId.value] });
+  queueCloudDelete({ doses: [elements.doseId.value] });
   data.doses = data.doses.filter(dose => dose.id !== elements.doseId.value);
   saveData();
   elements.doseDialog.close();
@@ -1105,11 +1414,16 @@ document.querySelector('#export-csv').addEventListener('click', () => {
   elements.menu.hidden = true;
   if (!currentUser && !isViewer) return;
   elements.menuButton.setAttribute('aria-expanded', 'false');
-  const rows = [['Date', 'Time', 'Medication', 'Strength', 'Quantity']];
-  [...data.doses].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).forEach(dose => {
-    const medication = data.medications.find(item => item.id === dose.medicationId);
-    rows.push([dose.date, dose.time, medication?.name || 'Unknown', medication?.strength || '', medication?.quantity || '']);
-  });
+  const rows = [['Date', 'Time', 'Type', 'Name', 'Strength', 'Quantity', 'Rating (1-10)', 'Note']];
+  const entries = [
+    ...data.doses.map(dose => {
+      const medication = data.medications.find(item => item.id === dose.medicationId);
+      return [dose.date, dose.time, 'Medication', medication?.name || 'Unknown', medication?.strength || '', medication?.quantity || '', '', ''];
+    }),
+    ...data.wellbeingRatings.map(rating =>
+      [rating.date, rating.time, 'Wellbeing', wellbeingItemName(rating.itemId), '', '', rating.score, rating.note || ''])
+  ];
+  entries.sort((a, b) => `${b[0]} ${b[1]}`.localeCompare(`${a[0]} ${a[1]}`)).forEach(row => rows.push(row));
   const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
   downloadFile(csv, `medication-record-${localDateKey(new Date())}.csv`, 'text/csv;charset=utf-8');
 });
@@ -1123,12 +1437,14 @@ elements.syncNow.addEventListener('click', async () => {
 
 elements.resetData.addEventListener('click', async () => {
   if (isViewer || !currentUser) return;
-  if (!confirm('Delete all medications and dose history from this device and the cloud? This cannot be undone.')) return;
+  if (!confirm('Delete all medications, dose history and wellbeing ratings from this device and the cloud? This cannot be undone.')) return;
   if (currentUser) {
-    await supabaseClient.from('doses').delete().eq('user_id', currentUser.id);
-    await supabaseClient.from('medications').delete().eq('user_id', currentUser.id);
+    // Children before parents. The wellbeing tables may not exist yet; that's fine.
+    for (const config of [...SYNC_TABLES].reverse()) {
+      await supabaseClient.from(config.table).delete().eq('user_id', currentUser.id);
+    }
   }
-  data = { medications: [], doses: [] };
+  data = emptyData();
   saveDataLocally();
   elements.menu.hidden = true;
   elements.menuButton.setAttribute('aria-expanded', 'false');
@@ -1152,7 +1468,7 @@ elements.restoreFile.addEventListener('change', async () => {
   try {
     const restored = JSON.parse(await file.text());
     if (!Array.isArray(restored.medications) || !Array.isArray(restored.doses)) throw new Error('Invalid backup');
-    if (!confirm('Restore this backup? It will replace the current medication data.')) return;
+    if (!confirm('Restore this backup? It will replace the current medication and wellbeing data.')) return;
     // Restored records count as changed now, so they replace the cloud copies.
     const restoredAt = new Date().toISOString();
     data = {
@@ -1165,7 +1481,22 @@ elements.restoreFile.addEventListener('change', async () => {
         intervalHours: medication.intervalHours || null,
         updatedAt: restoredAt
       })),
-      doses: restored.doses.map(dose => ({ ...dose, updatedAt: restoredAt }))
+      doses: restored.doses.map(dose => ({ ...dose, updatedAt: restoredAt })),
+      // Backups made before wellbeing was added don't have these.
+      wellbeingItems: (Array.isArray(restored.wellbeingItems) ? restored.wellbeingItems : []).map(item => ({
+        id: item.id,
+        name: normalizeMedicationText(item.name),
+        updatedAt: restoredAt
+      })),
+      wellbeingRatings: (Array.isArray(restored.wellbeingRatings) ? restored.wellbeingRatings : []).map(rating => ({
+        id: rating.id,
+        itemId: rating.itemId,
+        date: rating.date,
+        time: rating.time,
+        score: Number(rating.score),
+        note: normalizeMedicationText(rating.note),
+        updatedAt: restoredAt
+      }))
     };
     saveData();
     render();
@@ -1411,9 +1742,19 @@ function startOwnerSession() {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'doses' }, () => loadCloudData())
           .subscribe();
       }
-    } else if (realtimeChannel) {
-      await supabaseClient.removeChannel(realtimeChannel);
+      // A separate channel, so medication updates keep working if the wellbeing tables
+      // haven't been set up yet (supabase/wellbeing.sql).
+      if (!wellbeingChannel) {
+        wellbeingChannel = supabaseClient.channel('wellbeing-sync')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'wellbeing_items' }, () => loadCloudData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'wellbeing_ratings' }, () => loadCloudData())
+          .subscribe();
+      }
+    } else {
+      if (realtimeChannel) await supabaseClient.removeChannel(realtimeChannel);
+      if (wellbeingChannel) await supabaseClient.removeChannel(wellbeingChannel);
       realtimeChannel = null;
+      wellbeingChannel = null;
     }
   });
 
@@ -1443,8 +1784,10 @@ window.addEventListener('hashchange', () => {
 render();
 
 setInterval(() => {
-  if (localDateKey(selectedDate) === localDateKey(new Date()) &&
-      data.medications.some(medication => Number(medication.intervalHours) > 0)) {
+  // Keeps "due" states and "x min ago" up to date.
+  if ((localDateKey(selectedDate) === localDateKey(new Date()) &&
+      data.medications.some(medication => Number(medication.intervalHours) > 0)) ||
+      data.wellbeingRatings.length) {
     render();
   }
 }, 60_000);

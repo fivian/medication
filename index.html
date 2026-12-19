@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261218-6">
+  <link rel="stylesheet" href="styles.css?v=20261219-1">
 </head>
 <body>
   <main class="app-shell">
@@ -61,8 +61,24 @@
     </section>
     </div>
 
+    <div class="page" id="wellbeing-page" data-page="wellbeing" hidden>
+    <section class="page-section" aria-labelledby="wellbeing-heading">
+      <div class="section-heading">
+        <h2 id="wellbeing-heading">Wellbeing</h2>
+        <button class="text-button" id="add-wellbeing-item" type="button">+ Add</button>
+      </div>
+      <p class="page-help" id="wellbeing-help">Tap a number to record how it is now, from 1 (lowest) to 10 (highest).</p>
+      <div class="medication-list" id="wellbeing-list"></div>
+    </section>
+    </div>
+
     <div class="page" id="history-page" data-page="history" hidden>
     <section class="history-section" aria-labelledby="history-heading">
+      <div class="medication-filters history-filters" role="group" aria-label="Show in history">
+        <button class="medication-filter" type="button" data-history-filter="all" aria-pressed="true">All</button>
+        <button class="medication-filter" type="button" data-history-filter="medication" aria-pressed="false">Medication</button>
+        <button class="medication-filter" type="button" data-history-filter="wellbeing" aria-pressed="false">Wellbeing</button>
+      </div>
       <div class="section-heading">
         <h2 id="history-heading">History</h2>
         <p class="history-period" id="history-period">Past 24 hours</p>
@@ -80,6 +96,10 @@
       <button class="nav-button active" id="medications-nav" type="button" data-page="medication" aria-current="page">
         <span aria-hidden="true">◆</span>
         <span>Medication</span>
+      </button>
+      <button class="nav-button" id="wellbeing-nav" type="button" data-page="wellbeing">
+        <span aria-hidden="true">♡</span>
+        <span>Wellbeing</span>
       </button>
       <button class="nav-button" id="history-nav" type="button" data-page="history">
         <span aria-hidden="true">◷</span>
@@ -141,6 +161,49 @@
       </label>
       <div class="dialog-actions">
         <button class="danger-button" id="delete-dose" type="button">Delete entry</button>
+        <button class="primary-button" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="wellbeing-item-dialog">
+    <form method="dialog" id="wellbeing-item-form">
+      <div class="dialog-heading">
+        <h2 id="wellbeing-item-dialog-title">Add to Wellbeing</h2>
+        <button class="icon-button" id="close-wellbeing-item" type="button" aria-label="Close">×</button>
+      </div>
+      <input type="hidden" id="wellbeing-item-id">
+      <label>What do you want to rate?
+        <input id="wellbeing-item-name" type="text" maxlength="80" placeholder="e.g. Lumbar pain" required>
+      </label>
+      <div class="dialog-actions">
+        <button class="danger-button" id="delete-wellbeing-item" type="button" hidden>Delete</button>
+        <button class="primary-button" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rating-dialog">
+    <form method="dialog" id="rating-form">
+      <div class="dialog-heading">
+        <h2>Record rating</h2>
+        <button class="icon-button" id="close-rating" type="button" aria-label="Close">×</button>
+      </div>
+      <input type="hidden" id="rating-id">
+      <p class="dose-medication-name" id="rating-item-name"></p>
+      <p class="score-label" id="rating-score-label">Rating (1 to 10)</p>
+      <div class="score-picker" id="rating-score" role="group" aria-labelledby="rating-score-label"></div>
+      <label>Date
+        <input id="rating-date" type="date" required>
+      </label>
+      <label>Time
+        <input id="rating-time" type="time" required>
+      </label>
+      <label>Note (optional)
+        <input id="rating-note" type="text" maxlength="200" placeholder="e.g. after walking">
+      </label>
+      <div class="dialog-actions">
+        <button class="danger-button" id="delete-rating" type="button">Delete entry</button>
         <button class="primary-button" type="submit">Save</button>
       </div>
     </form>
@@ -222,6 +285,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261218-6"></script>
+  <script src="app.js?v=20261219-1"></script>
 </body>
 </html>

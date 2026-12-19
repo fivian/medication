@@ -31,6 +31,12 @@ Clearing browser data or removing the app can remove local records. Browser stor
 
 Without this, a phone or computer that still has an old copy of a deleted entry can upload it again. In the Supabase **SQL Editor**, choose **New query**, paste in the whole of [supabase/deleted-records.sql](supabase/deleted-records.sql), then choose **Run**. From then on, deleted medications and doses can't come back. Entries deleted before you ran it need deleting once more.
 
+## Wellbeing (one-time Supabase setup)
+
+The **Wellbeing** tab lets you rate things such as lumbar pain from 1 to 10, with the date and time and an optional note. Ratings appear in **History** alongside your doses; use the All / Medication / Wellbeing toggle at the top to choose what's shown.
+
+To sync ratings between devices, in the Supabase **SQL Editor** run the whole of [supabase/deleted-records.sql](supabase/deleted-records.sql) again (it has been updated), then [supabase/wellbeing.sql](supabase/wellbeing.sql). Until then, ratings are kept on the device where you made them, and a notice says they aren't reaching the cloud.
+
 ## View-only link
 
 You can give someone, such as your health visitor, a private link that lets them see your medications and when you took them, and download a copy. They can't change anything, and they don't need to sign in or know your password.

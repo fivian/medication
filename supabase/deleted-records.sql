@@ -4,19 +4,27 @@
 -- of a deleted record, for example one that was offline or is running an older version
 -- of the app, would otherwise put it straight back in the cloud.
 --
--- This script records every deleted medication and dose in public.deleted_records and makes
+-- This script records every deleted record (medications, doses, and wellbeing items and
+-- ratings) in public.deleted_records and makes
 -- the database silently ignore any later attempt to insert one of those ids again. The app
 -- also reads deleted_records to remove its own stale copies.
 --
--- Run once in the Supabase SQL Editor. Safe to run again.
+-- Run once in the Supabase SQL Editor. Safe to run again. Run it before supabase/wellbeing.sql,
+-- which adds the same protection to the wellbeing tables.
 
 create table if not exists public.deleted_records (
-  table_name text not null check (table_name in ('medications', 'doses')),
+  table_name text not null,
   record_id text not null,
   user_id uuid not null references auth.users (id) on delete cascade,
   deleted_at timestamptz not null default now(),
   primary key (table_name, record_id)
 );
+
+-- Which tables can be listed. (Replaced rather than created with the table, so running this
+-- again updates a table made by an earlier version of this script.)
+alter table public.deleted_records drop constraint if exists deleted_records_table_name_check;
+alter table public.deleted_records add constraint deleted_records_table_name_check
+  check (table_name in ('medications', 'doses', 'wellbeing_items', 'wellbeing_ratings'));
 
 create index if not exists deleted_records_user_id_idx on public.deleted_records (user_id);
 
@@ -29,7 +37,7 @@ create policy deleted_records_owner_read on public.deleted_records
   for select to authenticated
   using (user_id = auth.uid());
 
--- After a medication or dose is deleted, remember its id.
+-- After a record is deleted, remember its id.
 create or replace function public.remember_deleted_record()
 returns trigger
 language plpgsql
@@ -44,8 +52,8 @@ begin
 end;
 $$;
 
--- Before a medication or dose is inserted, skip it if it was deleted before
--- (and skip a dose whose medication was deleted).
+-- Before a record is inserted, skip it if it was deleted before (and skip a dose whose
+-- medication was deleted, or a wellbeing rating whose item was deleted).
 create or replace function public.skip_deleted_record()
 returns trigger
 language plpgsql
@@ -60,11 +68,19 @@ begin
     return null;
   end if;
 
-  -- medication_id only exists on doses. Read it through to_jsonb() rather than as
-  -- new.medication_id, which Postgres rejects when this runs for the medications table.
+  -- medication_id only exists on doses (and item_id on wellbeing_ratings). Read them through
+  -- to_jsonb() rather than as new.medication_id, which Postgres rejects when this runs for a
+  -- table without that column.
   if tg_table_name = 'doses' and exists (
     select 1 from public.deleted_records
     where table_name = 'medications' and record_id = to_jsonb(new) ->> 'medication_id'
+  ) then
+    return null;
+  end if;
+
+  if tg_table_name = 'wellbeing_ratings' and exists (
+    select 1 from public.deleted_records
+    where table_name = 'wellbeing_items' and record_id = to_jsonb(new) ->> 'item_id'
   ) then
     return null;
   end if;
