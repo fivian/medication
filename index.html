@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261219-2">
+  <link rel="stylesheet" href="styles.css?v=20261221-1">
 </head>
 <body>
   <main class="app-shell">
@@ -79,6 +79,10 @@
         <button class="medication-filter" type="button" data-history-filter="medication" aria-pressed="false">Medication</button>
         <button class="medication-filter" type="button" data-history-filter="wellbeing" aria-pressed="false">Wellbeing</button>
       </div>
+      <p class="history-medication-filter" id="history-medication-filter" hidden>
+        <span id="history-medication-name"></span>
+        <button class="text-button" id="clear-history-medication" type="button">Show all</button>
+      </p>
       <div class="section-heading">
         <h2 id="history-heading">History</h2>
         <p class="history-period" id="history-period">Past 24 hours</p>
@@ -285,6 +289,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261219-2"></script>
+  <script src="app.js?v=20261221-1"></script>
 </body>
 </html>

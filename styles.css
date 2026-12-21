@@ -195,6 +195,10 @@ body.signed-out #menu-button { display: none; }
 .medication-row.interval-warning .record-button.viewer-state:disabled { border-color: var(--colour-bad-pale); background: var(--colour-bad-pale); color: var(--colour-bad); }
 
 .page[hidden] { display: none; }
+.medication-action { gap: 8px; align-content: center; }
+.history-button { min-height: 36px; width: 100%; border: 1px solid var(--colour-line); border-radius: 6px; background: var(--colour-card); color: var(--colour-brand); font-family: Arial, sans-serif; font-size: 13px; font-weight: 700; }
+.history-medication-filter { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 0 12px; padding: 8px 12px; border-left: 3px solid var(--colour-brand); background: var(--colour-brand-soft); font-family: Arial, sans-serif; font-size: 14px; font-weight: 700; }
+.history-medication-filter[hidden] { display: none; }
 .history-section, .page-section { margin-top: 18px; }
 .history-filters { margin-bottom: 14px; }
 .page-help { margin: -4px 0 10px; color: var(--colour-text-muted); font-family: Arial, sans-serif; font-size: 13px; }

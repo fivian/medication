@@ -72,6 +72,8 @@ let historyDate = new Date();
 let medicationFilter = 'regular';
 // History shows 'all', 'medication' (doses) or 'wellbeing' (ratings).
 let historyFilter = 'all';
+// Set by a medication's History button: History then shows only that medication's doses.
+let historyMedicationId = '';
 
 const elements = {
   appTitle: document.querySelector('#app-title'),
@@ -79,6 +81,8 @@ const elements = {
   medicationFilterButtons: document.querySelectorAll('[data-medication-filter]'),
   historyList: document.querySelector('#history-list'),
   historyFilterButtons: document.querySelectorAll('[data-history-filter]'),
+  historyMedicationFilter: document.querySelector('#history-medication-filter'),
+  historyMedicationName: document.querySelector('#history-medication-name'),
   wellbeingList: document.querySelector('#wellbeing-list'),
   wellbeingHelp: document.querySelector('#wellbeing-help'),
   addWellbeingItem: document.querySelector('#add-wellbeing-item'),
@@ -919,7 +923,9 @@ function render() {
   const historyIsToday = historyDateKey === todayKey;
   // Doses and wellbeing ratings together, newest first, filtered by the toggle at the top.
   const historyEntries = [
-    ...(historyFilter === 'wellbeing' ? [] : data.doses.map(record => ({ kind: 'dose', record }))),
+    ...(historyFilter === 'wellbeing' ? [] : data.doses
+      .filter(dose => !historyMedicationId || dose.medicationId === historyMedicationId)
+      .map(record => ({ kind: 'dose', record }))),
     ...(historyFilter === 'medication' ? [] : data.wellbeingRatings.map(record => ({ kind: 'rating', record })))
   ]
     .map(entry => ({ ...entry, timestamp: parseDateTime(entry.record.date, entry.record.time).getTime() }))
@@ -938,6 +944,9 @@ function render() {
   elements.historyFilterButtons.forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.historyFilter === historyFilter));
   });
+  if (historyMedicationId && !data.medications.some(medication => medication.id === historyMedicationId)) historyMedicationId = '';
+  elements.historyMedicationFilter.hidden = !historyMedicationId;
+  elements.historyMedicationName.textContent = historyMedicationId ? `Only ${medicationName(historyMedicationId)}` : '';
   renderWellbeing();
 
   const visibleMedications = data.medications.filter(medication =>
@@ -972,6 +981,7 @@ function render() {
         const doseEarly = dateKey === todayKey && timing.isEarly;
         // Only once daily / morning and evening / every few hours have a target interval;
         // as-needed and "up to N times in 24 hours" intervals are a minimum.
+        const historyButton = `<button class="history-button" type="button" data-medication-history="${medication.id}" aria-label="History for ${escapeHtml(medication.name)}">History</button>`;
         const hasTargetInterval = medication.schedule !== 'as-needed' && !maxDosesPer24Hours(medication.schedule);
         const lastTaken = dateKey === todayKey
           ? elapsedSinceDose(medication.id)
@@ -999,10 +1009,12 @@ function render() {
               <button class="record-button${dateKey === todayKey ? ' viewer-state' : ''}" type="button" disabled title="View only" aria-label="${escapeHtml(medication.name)}: ${intervalWarning ? 'not available yet' : 'OK to take'} (view only)">
                 Administer
               </button>
+              ${historyButton}
             </div>` : `<div class="medication-action">
               <button class="record-button${intervalWarning ? ' interval-warning' : ''}" type="button" data-record="${medication.id}"${dateKey === todayKey ? '' : ' disabled title="Doses can only be administered today"'} aria-label="Record ${escapeHtml(medication.name)}${intervalWarning ? ', min. interval has not elapsed' : ''}${doseEarly ? ', due soon' : ''}">
                 Administer
               </button>
+              ${historyButton}
             </div>`}
           </div>
         </article>`;
@@ -1015,7 +1027,8 @@ function render() {
         ? `<p class="empty-state">No ${medicationFilter === 'as-needed' ? 'as-needed' : 'regular'} medications added yet.</p>`
         : '<p class="empty-state">No medications added yet.</p>';
 
-  const historyNothing = historyFilter === 'medication' ? 'No medication recorded'
+  const historyNothing = historyMedicationId ? `No ${escapeHtml(medicationName(historyMedicationId))} recorded`
+    : historyFilter === 'medication' ? 'No medication recorded'
     : historyFilter === 'wellbeing' ? 'No wellbeing ratings recorded' : 'Nothing recorded';
   elements.historyList.innerHTML = historyEntries.length
     ? historyEntries.map(({ kind, record }) => {
@@ -1144,6 +1157,18 @@ elements.deleteMedication.addEventListener('click', () => {
 });
 
 elements.medicationList.addEventListener('click', event => {
+  // A medication's History button (also works on view-only links): History for just that
+  // medication, starting from today.
+  const historyButton = event.target.closest('[data-medication-history]');
+  if (historyButton) {
+    historyMedicationId = historyButton.dataset.medicationHistory;
+    historyFilter = 'medication';
+    historyDate = new Date();
+    render();
+    showPage('history');
+    window.scrollTo({ top: 0 });
+    return;
+  }
   if (isViewer) return;
   const editButton = event.target.closest('[data-edit-medication]');
   if (editButton) openMedicationDialog(editButton.dataset.editMedication);
@@ -1179,8 +1204,14 @@ elements.historyList.addEventListener('click', event => {
 elements.historyFilterButtons.forEach(button => {
   button.addEventListener('click', () => {
     historyFilter = button.dataset.historyFilter;
+    historyMedicationId = '';
     render();
   });
+});
+
+document.querySelector('#clear-history-medication').addEventListener('click', () => {
+  historyMedicationId = '';
+  render();
 });
 
 // Wellbeing: things to rate (e.g. lumbar pain) and their 1-10 ratings.
@@ -1397,6 +1428,11 @@ function showPage(name) {
 
 elements.navButtons.forEach(button => {
   button.addEventListener('click', () => {
+    // The History tab itself always shows everything (not one medication left from earlier).
+    if (button.dataset.page === 'history' && historyMedicationId) {
+      historyMedicationId = '';
+      render();
+    }
     showPage(button.dataset.page);
     window.scrollTo({ top: 0 });
   });
