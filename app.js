@@ -114,6 +114,13 @@ const elements = {
   medicationIntervalLabel: document.querySelector('#medication-interval-label'),
   medicationDialogTitle: document.querySelector('#medication-dialog-title'),
   deleteMedication: document.querySelector('#delete-medication'),
+  stopMedication: document.querySelector('#stop-medication'),
+  stopDialog: document.querySelector('#stop-dialog'),
+  stopForm: document.querySelector('#stop-form'),
+  stopMedicationId: document.querySelector('#stop-medication-id'),
+  stopMedicationName: document.querySelector('#stop-medication-name'),
+  stopDate: document.querySelector('#stop-date'),
+  stopNote: document.querySelector('#stop-note'),
   doseDialog: document.querySelector('#dose-dialog'),
   doseForm: document.querySelector('#dose-form'),
   doseId: document.querySelector('#dose-id'),
@@ -229,7 +236,9 @@ function changedTime(isoTime) {
 // Everything that syncs, parents before children. `key` is the list in `data`; `parent` and
 // `parentField` link a child (e.g. a dose) to its parent (its medication). `optional` tables
 // only exist once their SQL script has been run, so if they can't be read, medication sync
-// still goes ahead and only those records wait.
+// still goes ahead and only those records wait. `addedColumns` are columns that a later SQL
+// script adds to an existing table: until it has been run, records that need them wait on
+// this device and the rest sync without them.
 const SYNC_TABLES = [
   {
     key: 'medications', table: 'medications', label: 'medications',
@@ -251,8 +260,19 @@ const SYNC_TABLES = [
       quantity: normalizeMedicationText(row.quantity),
       schedule: row.schedule || 'as-needed',
       intervalHours: row.interval_hours || null,
+      stoppedOn: row.stopped_on || '',
+      stopNote: normalizeMedicationText(row.stop_note),
       updatedAt: row.updated_at || null
-    })
+    }),
+    addedColumns: {
+      columns: 'stopped_on, stop_note',
+      script: 'supabase/stopped-medications.sql',
+      toRow: medication => ({
+        stopped_on: medication.stoppedOn || null,
+        stop_note: normalizeMedicationText(medication.stopNote)
+      }),
+      isNeeded: medication => Boolean(medication.stoppedOn)
+    }
   },
   {
     key: 'doses', table: 'doses', label: 'doses', parent: 'medications', parentField: 'medicationId',
@@ -385,12 +405,19 @@ async function performCloudSync() {
   // 2. Find out what is in the cloud now. If medications can't be read (e.g. offline), try
   //    again next time. A table that can't be read is left alone: nothing in it is dropped
   //    or uploaded.
-  const [deletedResult, ...tableResults] = await Promise.all([
+  const [columnResults, deletedResult, ...tableResults] = await Promise.all([
+    Promise.all(SYNC_TABLES.map(config => config.addedColumns
+      ? supabaseClient.from(config.table).select(config.addedColumns.columns).limit(1)
+      : { error: null })),
     supabaseClient.from('deleted_records').select('table_name, record_id').eq('user_id', userId),
     ...SYNC_TABLES.map(config => supabaseClient.from(config.table).select('id, updated_at').eq('user_id', userId))
   ]);
   if (currentUser?.id !== userId) return;
-  const coreError = tableResults.find((result, index) => !SYNC_TABLES[index].optional && result.error)?.error;
+  // Postgres error 42703 means the columns don't exist yet. Any other error (e.g. offline) says
+  // nothing about them, so it must not lead to uploading a record without them.
+  const isMissingColumn = error => error?.code === '42703';
+  const coreError = tableResults.find((result, index) => !SYNC_TABLES[index].optional && result.error)?.error ||
+    columnResults.find(result => result.error && !isMissingColumn(result.error))?.error;
   if (coreError) {
     console.warn('Could not check cloud medication data.', coreError);
     // Offline is normal: changes stay on this device and are sent next time.
@@ -448,12 +475,21 @@ async function performCloudSync() {
   //    the cloud copy. Uploading everything would let a device with an out-of-date copy
   //    overwrite changes made elsewhere. Upserting never deletes anything in the cloud.
   //    Parents go first, so a new dose's medication is already there.
-  for (const config of SYNC_TABLES) {
+  for (const [index, config] of SYNC_TABLES.entries()) {
     const cloudTable = cloud[config.key];
     if (!cloudTable) continue;
+    const added = config.addedColumns;
+    const columnsMissing = isMissingColumn(columnResults[index].error);
+    if (columnsMissing && data[config.key].some(added.isNeeded)) {
+      reportProblem(`Stopped medications can't be saved to the cloud until ${added.script} has been run in Supabase.`);
+    }
     const rows = data[config.key]
+      .filter(record => !(columnsMissing && added.isNeeded(record)))
       .filter(record => !cloudTable.changed.has(record.id) || changedTime(record.updatedAt) > cloudTable.changed.get(record.id))
-      .map(record => config.toRow(record, userId));
+      .map(record => ({
+        ...config.toRow(record, userId),
+        ...(added && !columnsMissing ? added.toRow(record) : {})
+      }));
     if (!rows.length) continue;
     const { error } = await supabaseClient.from(config.table).upsert(rows);
     if (error) reportProblem(`Could not save ${config.label} to the cloud.`, error);
@@ -894,6 +930,35 @@ function renderWellbeing() {
         : '<p class="empty-state">Nothing to rate yet. Choose + Add to add something to rate from 1 to 10, such as lumbar pain.</p>';
 }
 
+// A stopped medication (stoppedOn is set) keeps its details and doses, but is only listed
+// under Stopped: it is never due and can't be administered.
+function stoppedMedicationHtml(medication) {
+  const name = escapeHtml(medication.name);
+  const stoppedOn = parseDateTime(medication.stoppedOn, '12:00')
+    .toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return `<article class="medication-row">
+    <div class="medication-heading">
+      <h3>${isViewer
+        ? name
+        : `<button class="text-button medication-edit-button" type="button" data-edit-medication="${medication.id}" title="Edit medication">${name}</button>`}</h3>
+    </div>
+    <div class="medication-footer">
+      <div class="medication-info">
+        ${medication.strength ? `<p class="medication-details"><strong>Strength:</strong> ${escapeHtml(medication.strength)}</p>` : ''}
+        ${medication.quantity ? `<p class="medication-details"><strong>Quantity:</strong> ${escapeHtml(medication.quantity)}</p>` : ''}
+        <p class="schedule-label">${escapeHtml(scheduleLabel(medication))}</p>
+        <p class="dose-status">Stopped ${escapeHtml(stoppedOn)}</p>
+        ${medication.stopNote ? `<p class="medication-details stop-note">${escapeHtml(medication.stopNote)}</p>` : ''}
+        <p class="last-taken">Last administered: <strong>${escapeHtml(elapsedSinceDose(medication.id))}</strong></p>
+      </div>
+      <div class="medication-action">
+        ${isViewer ? '' : `<button class="history-button" type="button" data-restart-medication="${medication.id}" aria-label="Start taking ${name} again">Start again</button>`}
+        <button class="history-button" type="button" data-medication-history="${medication.id}" aria-label="History for ${name}">History</button>
+      </div>
+    </div>
+  </article>`;
+}
+
 function render() {
   // Until sign-in is known, show nothing; signed out, show only the sign-in screen.
   document.body.classList.toggle('auth-checking', !authReady && !isViewer);
@@ -949,8 +1014,11 @@ function render() {
   elements.historyMedicationName.textContent = historyMedicationId ? `Only ${medicationName(historyMedicationId)}` : '';
   renderWellbeing();
 
+  const showStopped = medicationFilter === 'stopped';
   const visibleMedications = data.medications.filter(medication =>
-    medicationFilter === 'as-needed'
+    showStopped || medication.stoppedOn
+      ? showStopped && medication.stoppedOn
+      : medicationFilter === 'as-needed'
       ? medication.schedule === 'as-needed'
       : medication.schedule !== 'as-needed'
   );
@@ -959,7 +1027,9 @@ function render() {
     timing: doseTimingStatus(medication),
     originalIndex
   }));
-  if (dateKey === todayKey) {
+  if (showStopped) {
+    medications.sort((a, b) => b.medication.stoppedOn.localeCompare(a.medication.stoppedOn));
+  } else if (dateKey === todayKey) {
     medications.sort((a, b) => {
       // Regular: due, then OK to take early, then too soon (soonest first), then the rest.
       const rank = timing => medicationFilter === 'as-needed'
@@ -975,6 +1045,7 @@ function render() {
 
   elements.medicationList.innerHTML = medications.length
     ? medications.map(({ medication, timing }) => {
+        if (showStopped) return stoppedMedicationHtml(medication);
         const medicationDoses = dosesForDate(dateKey).filter(dose => dose.medicationId === medication.id);
         const intervalWarning = dateKey === todayKey && timing.isTooSoon;
         const doseDue = dateKey === todayKey && timing.isDue;
@@ -1023,6 +1094,8 @@ function render() {
         ? '<p class="empty-state">Loading shared records...</p>'
       : viewerLoadFailed
         ? '<p class="empty-state">This view-only link isn\'t working. It may have been turned off or replaced with a new one. Ask the person who shared it for a new link.</p>'
+      : showStopped
+        ? '<p class="empty-state">No stopped medications.</p>'
       : data.medications.length
         ? `<p class="empty-state">No ${medicationFilter === 'as-needed' ? 'as-needed' : 'regular'} medications added yet.</p>`
         : '<p class="empty-state">No medications added yet.</p>';
@@ -1068,8 +1141,22 @@ function openMedicationDialog(medicationId = '') {
   updateIntervalLabel();
   elements.medicationDialogTitle.textContent = medication ? 'Edit medication' : 'Add medication';
   elements.deleteMedication.hidden = !medication;
+  elements.stopMedication.hidden = !medication;
+  elements.stopMedication.textContent = medication?.stoppedOn ? 'Date and note' : 'Stop taking';
   elements.medicationDialog.showModal();
   elements.medicationName.focus();
+}
+
+function openStopDialog(medicationId) {
+  const medication = data.medications.find(item => item.id === medicationId);
+  if (!medication) return;
+  const todayKey = localDateKey(new Date());
+  elements.stopMedicationId.value = medication.id;
+  elements.stopMedicationName.textContent = medication.name;
+  elements.stopDate.max = todayKey;
+  elements.stopDate.value = medication.stoppedOn || todayKey;
+  elements.stopNote.value = medication.stopNote || '';
+  elements.stopDialog.showModal();
 }
 
 function openDoseDialog(medicationId, doseId = '') {
@@ -1120,6 +1207,7 @@ elements.medicationForm.addEventListener('submit', event => {
   event.preventDefault();
   const id = elements.medicationId.value;
   const medication = {
+    ...data.medications.find(item => item.id === id), // keeps stoppedOn and stopNote
     id: id || crypto.randomUUID(),
     name: normalizeMedicationText(elements.medicationName.value),
     strength: normalizeMedicationText(elements.medicationStrength.value),
@@ -1144,7 +1232,8 @@ elements.medicationForm.addEventListener('submit', event => {
 elements.deleteMedication.addEventListener('click', () => {
   const id = elements.medicationId.value;
   const name = medicationName(id);
-  if (!confirm(`Delete ${name}? Its recorded history will also be deleted.`)) return;
+  const isStopped = Boolean(data.medications.find(item => item.id === id)?.stoppedOn);
+  if (!confirm(`Delete ${name}? Its recorded history will also be deleted.${isStopped ? '' : ' To keep the history, choose Cancel, then Stop taking.'}`)) return;
   queueCloudDelete({
     medications: [id],
     doses: data.doses.filter(dose => dose.medicationId === id).map(dose => dose.id)
@@ -1156,6 +1245,30 @@ elements.deleteMedication.addEventListener('click', () => {
   render();
 });
 
+elements.stopMedication.addEventListener('click', () => {
+  if (isViewer) return;
+  elements.medicationDialog.close();
+  openStopDialog(elements.medicationId.value);
+});
+
+document.querySelector('#close-stop').addEventListener('click', () => elements.stopDialog.close());
+
+// Sets (or, with an empty date, clears) when a medication was stopped.
+function setMedicationStopped(medicationId, stoppedOn, stopNote) {
+  data.medications = data.medications.map(medication => medication.id === medicationId
+    ? { ...medication, stoppedOn, stopNote, updatedAt: new Date().toISOString() }
+    : medication);
+  saveData();
+}
+
+elements.stopForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (isViewer) return;
+  setMedicationStopped(elements.stopMedicationId.value, elements.stopDate.value, normalizeMedicationText(elements.stopNote.value));
+  elements.stopDialog.close();
+  render();
+});
+
 elements.medicationList.addEventListener('click', event => {
   // A medication's History button (also works on view-only links): History for just that
   // medication, starting from today.
@@ -1164,6 +1277,10 @@ elements.medicationList.addEventListener('click', event => {
     historyMedicationId = historyButton.dataset.medicationHistory;
     historyFilter = 'medication';
     historyDate = new Date();
+    // A stopped medication has nothing recent, so start at the last day it was taken.
+    const stopped = data.medications.find(item => item.id === historyMedicationId)?.stoppedOn;
+    const latest = stopped && latestDose(historyMedicationId);
+    if (latest) historyDate = parseDateTime(latest.date, latest.time);
     render();
     showPage('history');
     window.scrollTo({ top: 0 });
@@ -1172,6 +1289,16 @@ elements.medicationList.addEventListener('click', event => {
   if (isViewer) return;
   const editButton = event.target.closest('[data-edit-medication]');
   if (editButton) openMedicationDialog(editButton.dataset.editMedication);
+
+  const restartButton = event.target.closest('[data-restart-medication]');
+  if (restartButton) {
+    const medication = data.medications.find(item => item.id === restartButton.dataset.restartMedication);
+    if (!medication || !confirm(`Start taking ${medication.name} again? The date it was stopped and the note will be cleared.`)) return;
+    setMedicationStopped(medication.id, '', '');
+    medicationFilter = medication.schedule === 'as-needed' ? 'as-needed' : 'regular'; // show where it went
+    render();
+    return;
+  }
 
   const recordButton = event.target.closest('[data-record]');
   if (recordButton && !recordButton.disabled) {
@@ -1515,6 +1642,8 @@ elements.restoreFile.addEventListener('change', async () => {
         quantity: normalizeMedicationText(medication.quantity),
         schedule: medication.schedule || 'as-needed',
         intervalHours: medication.intervalHours || null,
+        stoppedOn: medication.stoppedOn || '',
+        stopNote: normalizeMedicationText(medication.stopNote),
         updatedAt: restoredAt
       })),
       doses: restored.doses.map(dose => ({ ...dose, updatedAt: restoredAt })),

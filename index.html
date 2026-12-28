@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261221-1">
+  <link rel="stylesheet" href="styles.css?v=20261228-2">
 </head>
 <body>
   <main class="app-shell">
@@ -53,6 +53,7 @@
           <div class="medication-filters" role="group" aria-label="Filter medications by schedule">
             <button class="medication-filter" type="button" data-medication-filter="regular" aria-pressed="true">Regular</button>
             <button class="medication-filter" type="button" data-medication-filter="as-needed" aria-pressed="false">As needed</button>
+            <button class="medication-filter" type="button" data-medication-filter="stopped" aria-pressed="false">Stopped</button>
           </div>
         </div>
         <button class="text-button" id="add-medication" type="button">+ Add</button>
@@ -144,7 +145,29 @@
       </label>
       <div class="dialog-actions">
         <button class="danger-button" id="delete-medication" type="button" hidden>Delete</button>
+        <button class="text-button" id="stop-medication" type="button" hidden>Stop taking</button>
         <button class="primary-button" id="save-medication" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="stop-dialog">
+    <form method="dialog" id="stop-form">
+      <div class="dialog-heading">
+        <h2>Stop taking</h2>
+        <button class="icon-button" id="close-stop" type="button" aria-label="Close">×</button>
+      </div>
+      <input type="hidden" id="stop-medication-id">
+      <p class="dose-medication-name" id="stop-medication-name"></p>
+      <p class="dialog-help">This moves it to the Stopped list. Its details and everything in History are kept.</p>
+      <label>Date stopped
+        <input id="stop-date" type="date" required>
+      </label>
+      <label>Note (optional)
+        <input id="stop-note" type="text" maxlength="200" placeholder="e.g. replaced by another medicine">
+      </label>
+      <div class="dialog-actions">
+        <button class="primary-button" type="submit">Save</button>
       </div>
     </form>
   </dialog>
@@ -289,6 +312,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261221-1"></script>
+  <script src="app.js?v=20261228-2"></script>
 </body>
 </html>

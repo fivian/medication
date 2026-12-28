@@ -102,7 +102,10 @@ as $$
         'strength', m.strength,
         'quantity', m.quantity,
         'schedule', m.schedule,
-        'interval_hours', m.interval_hours
+        'interval_hours', m.interval_hours,
+        -- Read this way so it also works before stopped-medications.sql has added the columns.
+        'stopped_on', to_jsonb(m) ->> 'stopped_on',
+        'stop_note', to_jsonb(m) ->> 'stop_note'
       ) order by m.name)
       from public.medications m
       where m.user_id = l.owner_user_id

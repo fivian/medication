@@ -149,6 +149,8 @@ h1 { margin-bottom: 0; font-size: 30px; line-height: 1.1; overflow-wrap: anywher
 }
 .medication-heading { padding: 14px 16px 10px; }
 .medication-row h3 { margin: 0; font-size: 19px; }
+.stop-note { overflow-wrap: anywhere; }
+.section-heading > .text-button { white-space: nowrap; }
 .medication-edit-button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; margin-left: -5px; }
 .medication-details { margin: 0; color: var(--colour-text-muted); font-family: Arial, sans-serif; font-size: 13px; }
 .minimum-interval { margin: 0; color: var(--colour-text-muted); font-family: Arial, sans-serif; font-size: 12px; }
@@ -366,4 +368,5 @@ dialog input[type="time"]::-webkit-date-and-time-value {
   .history-section, .page-section { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .medication-footer { grid-template-columns: minmax(0, 1fr) minmax(112px, 132px); }
   .form-grid { grid-template-columns: 1fr; }
+  .medication-title-group { flex-wrap: wrap; }
 }

@@ -31,6 +31,12 @@ Clearing browser data or removing the app can remove local records. Browser stor
 
 Without this, a phone or computer that still has an old copy of a deleted entry can upload it again. In the Supabase **SQL Editor**, choose **New query**, paste in the whole of [supabase/deleted-records.sql](supabase/deleted-records.sql), then choose **Run**. From then on, deleted medications and doses can't come back. Entries deleted before you ran it need deleting once more.
 
+## Stopping a medication (one-time Supabase setup)
+
+When you no longer take something, tap its name and choose **Stop taking**. It moves to the **Stopped** list with the date and an optional note, and everything in History is kept. **Start again** puts it back. (**Delete** removes its history too.)
+
+To sync this between devices, in the Supabase **SQL Editor** run the whole of [supabase/stopped-medications.sql](supabase/stopped-medications.sql). Until then, stopped medications are kept on the device where you stopped them, and a notice says they aren't reaching the cloud.
+
 ## Wellbeing (one-time Supabase setup)
 
 The **Wellbeing** tab lets you rate things such as lumbar pain from 1 to 10, with the date and time and an optional note. Ratings appear in **History** alongside your doses; use the All / Medication / Wellbeing toggle at the top to choose what's shown.
