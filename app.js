@@ -863,9 +863,13 @@ function updateUserIdentity() {
   elements.appTitle.textContent = `My Medication - ${username}`;
 }
 
+// "2 hr 5 min ago (today, 08:25)" or "3 days ago (26 Dec, 08:25)".
 function elapsedSinceDose(medicationId) {
   const latest = latestDose(medicationId);
-  return latest ? timeAgo(latest.date, latest.time) : 'Not recorded';
+  if (!latest) return 'Not recorded';
+  const takenAt = whenText(parseDateTime(latest.date, latest.time));
+  const isToday = latest.date === localDateKey(new Date());
+  return `${timeAgo(latest.date, latest.time)} (${isToday ? 'today, ' : ''}${takenAt})`;
 }
 
 // "Just now", "25 min ago", "2 hr 5 min ago", "3 days ago".
