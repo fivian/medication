@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261229-2">
+  <link rel="stylesheet" href="styles.css?v=20261229-3">
 </head>
 <body>
   <main class="app-shell">
@@ -142,6 +142,9 @@
       </label>
       <label id="minimum-interval-field"><span id="medication-interval-label">Time between doses (hours)</span>
         <input id="medication-interval" type="number" min="1" max="168" step="0.5" required>
+      </label>
+      <label>Notes (optional)
+        <textarea id="medication-notes" rows="4" maxlength="2000" placeholder="e.g. take with food"></textarea>
       </label>
       <div class="dialog-actions">
         <button class="danger-button" id="delete-medication" type="button" hidden>Delete</button>
@@ -312,6 +315,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261229-2"></script>
+  <script src="app.js?v=20261229-3"></script>
 </body>
 </html>

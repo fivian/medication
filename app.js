@@ -35,6 +35,11 @@ function normalizeMedicationText(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
 }
 
+// Medication notes can have several lines, so only the ends are tidied.
+function normalizeNotes(value) {
+  return String(value ?? '').replace(/\r\n?/g, '\n').trim();
+}
+
 function normalizeUsername(value) {
   return String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
 }
@@ -112,6 +117,7 @@ const elements = {
   medicationSchedule: document.querySelector('#medication-schedule'),
   medicationInterval: document.querySelector('#medication-interval'),
   medicationIntervalLabel: document.querySelector('#medication-interval-label'),
+  medicationNotes: document.querySelector('#medication-notes'),
   medicationDialogTitle: document.querySelector('#medication-dialog-title'),
   deleteMedication: document.querySelector('#delete-medication'),
   stopMedication: document.querySelector('#stop-medication'),
@@ -236,9 +242,9 @@ function changedTime(isoTime) {
 // Everything that syncs, parents before children. `key` is the list in `data`; `parent` and
 // `parentField` link a child (e.g. a dose) to its parent (its medication). `optional` tables
 // only exist once their SQL script has been run, so if they can't be read, medication sync
-// still goes ahead and only those records wait. `addedColumns` are columns that a later SQL
-// script adds to an existing table: until it has been run, records that need them wait on
-// this device and the rest sync without them.
+// still goes ahead and only those records wait. `addedColumns` are groups of columns that
+// a later SQL script adds to an existing table: until it has been run, records that need them
+// wait on this device and the rest sync without them.
 const SYNC_TABLES = [
   {
     key: 'medications', table: 'medications', label: 'medications',
@@ -262,17 +268,28 @@ const SYNC_TABLES = [
       intervalHours: row.interval_hours || null,
       stoppedOn: row.stopped_on || '',
       stopNote: normalizeMedicationText(row.stop_note),
+      notes: normalizeNotes(row.notes),
       updatedAt: row.updated_at || null
     }),
-    addedColumns: {
-      columns: 'stopped_on, stop_note',
-      script: 'supabase/stopped-medications.sql',
-      toRow: medication => ({
-        stopped_on: medication.stoppedOn || null,
-        stop_note: normalizeMedicationText(medication.stopNote)
-      }),
-      isNeeded: medication => Boolean(medication.stoppedOn)
-    }
+    addedColumns: [
+      {
+        columns: 'stopped_on, stop_note',
+        label: 'Stopped medications',
+        script: 'supabase/stopped-medications.sql',
+        toRow: medication => ({
+          stopped_on: medication.stoppedOn || null,
+          stop_note: normalizeMedicationText(medication.stopNote)
+        }),
+        isNeeded: medication => Boolean(medication.stoppedOn)
+      },
+      {
+        columns: 'notes',
+        label: 'Medications with notes',
+        script: 'supabase/stopped-medications.sql',
+        toRow: medication => ({ notes: normalizeNotes(medication.notes) }),
+        isNeeded: medication => Boolean(normalizeNotes(medication.notes))
+      }
+    ]
   },
   {
     key: 'doses', table: 'doses', label: 'doses', parent: 'medications', parentField: 'medicationId',
@@ -406,9 +423,8 @@ async function performCloudSync() {
   //    again next time. A table that can't be read is left alone: nothing in it is dropped
   //    or uploaded.
   const [columnResults, deletedResult, ...tableResults] = await Promise.all([
-    Promise.all(SYNC_TABLES.map(config => config.addedColumns
-      ? supabaseClient.from(config.table).select(config.addedColumns.columns).limit(1)
-      : { error: null })),
+    Promise.all(SYNC_TABLES.map(config => Promise.all((config.addedColumns || []).map(added =>
+      supabaseClient.from(config.table).select(added.columns).limit(1))))),
     supabaseClient.from('deleted_records').select('table_name, record_id').eq('user_id', userId),
     ...SYNC_TABLES.map(config => supabaseClient.from(config.table).select('id, updated_at').eq('user_id', userId))
   ]);
@@ -417,7 +433,7 @@ async function performCloudSync() {
   // nothing about them, so it must not lead to uploading a record without them.
   const isMissingColumn = error => error?.code === '42703';
   const coreError = tableResults.find((result, index) => !SYNC_TABLES[index].optional && result.error)?.error ||
-    columnResults.find(result => result.error && !isMissingColumn(result.error))?.error;
+    columnResults.flat().find(result => result.error && !isMissingColumn(result.error))?.error;
   if (coreError) {
     console.warn('Could not check cloud medication data.', coreError);
     // Offline is normal: changes stay on this device and are sent next time.
@@ -478,17 +494,19 @@ async function performCloudSync() {
   for (const [index, config] of SYNC_TABLES.entries()) {
     const cloudTable = cloud[config.key];
     if (!cloudTable) continue;
-    const added = config.addedColumns;
-    const columnsMissing = isMissingColumn(columnResults[index].error);
-    if (columnsMissing && data[config.key].some(added.isNeeded)) {
-      reportProblem(`Stopped medications can't be saved to the cloud until ${added.script} has been run in Supabase.`);
+    const added = config.addedColumns || [];
+    const missing = added.filter((group, groupIndex) => isMissingColumn(columnResults[index][groupIndex].error));
+    const available = added.filter(group => !missing.includes(group));
+    for (const group of missing) {
+      if (!data[config.key].some(group.isNeeded)) continue;
+      reportProblem(`${group.label} can't be saved to the cloud until ${group.script} has been run in Supabase.`);
     }
     const rows = data[config.key]
-      .filter(record => !(columnsMissing && added.isNeeded(record)))
+      .filter(record => !missing.some(group => group.isNeeded(record)))
       .filter(record => !cloudTable.changed.has(record.id) || changedTime(record.updatedAt) > cloudTable.changed.get(record.id))
       .map(record => ({
         ...config.toRow(record, userId),
-        ...(added && !columnsMissing ? added.toRow(record) : {})
+        ...Object.assign({}, ...available.map(group => group.toRow(record)))
       }));
     if (!rows.length) continue;
     const { error } = await supabaseClient.from(config.table).upsert(rows);
@@ -1154,6 +1172,7 @@ function openMedicationDialog(medicationId = '') {
   elements.medicationQuantity.value = medication?.quantity || '';
   elements.medicationSchedule.value = medication?.schedule || 'as-needed';
   elements.medicationInterval.value = medication?.intervalHours ?? defaultIntervalHours(elements.medicationSchedule.value);
+  elements.medicationNotes.value = medication?.notes || '';
   updateIntervalLabel();
   elements.medicationDialogTitle.textContent = medication ? 'Edit medication' : 'Add medication';
   elements.deleteMedication.hidden = !medication;
@@ -1230,6 +1249,7 @@ elements.medicationForm.addEventListener('submit', event => {
     quantity: normalizeMedicationText(elements.medicationQuantity.value),
     schedule: elements.medicationSchedule.value,
     intervalHours: elements.medicationInterval.value ? Number(elements.medicationInterval.value) : null,
+    notes: normalizeNotes(elements.medicationNotes.value),
     updatedAt: new Date().toISOString()
   };
   if (!medication.name) return;
@@ -1661,6 +1681,7 @@ elements.restoreFile.addEventListener('change', async () => {
         intervalHours: medication.intervalHours || null,
         stoppedOn: medication.stoppedOn || '',
         stopNote: normalizeMedicationText(medication.stopNote),
+        notes: normalizeNotes(medication.notes),
         updatedAt: restoredAt
       })),
       doses: restored.doses.map(dose => ({ ...dose, updatedAt: restoredAt })),

@@ -1,15 +1,18 @@
 -- Stopped medications: when you stopped taking a medication, and an optional note
--- (e.g. "Replaced by Amlodipine").
+-- (e.g. "Replaced by Amlodipine"). Also the general notes box in Edit medication.
 --
 -- Run in the Supabase SQL Editor AFTER supabase/view-links.sql. Safe to run again.
--- It only adds two empty columns and updates the view-only link function; no existing
+-- It only adds three empty columns and updates the view-only link function; no existing
 -- records are changed, and older versions of the app keep working.
 
 -- 1. stopped_on is empty (null) for a medication you are still taking.
 alter table public.medications add column if not exists stopped_on date;
 alter table public.medications add column if not exists stop_note text not null default '';
 
--- 2. Include them in view-only links. Same function as in view-links.sql.
+-- General notes about a medication. Private to the owner: left out of view-only links below.
+alter table public.medications add column if not exists notes text not null default '';
+
+-- 2. Include the stop date and stop note in view-only links. Same function as in view-links.sql.
 create or replace function public.get_shared_medications(p_token text)
 returns jsonb
 language sql

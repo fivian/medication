@@ -35,7 +35,7 @@ Without this, a phone or computer that still has an old copy of a deleted entry 
 
 When you no longer take something, tap its name and choose **Stop taking**. It moves to the **Stopped** list with the date and an optional note, and everything in History is kept. **Start again** puts it back. (**Delete** removes its history too.)
 
-To sync this between devices, in the Supabase **SQL Editor** run the whole of [supabase/stopped-medications.sql](supabase/stopped-medications.sql). Until then, stopped medications are kept on the device where you stopped them, and a notice says they aren't reaching the cloud.
+To sync this between devices, in the Supabase **SQL Editor** run the whole of [supabase/stopped-medications.sql](supabase/stopped-medications.sql). The same script adds the **Notes** box in Edit medication, so run it again if you ran it before notes were added. Until then, stopped medications and ones with notes are kept on the device where you changed them, and a notice says they aren't reaching the cloud. Notes aren't shown on view-only links.
 
 ## Wellbeing (one-time Supabase setup)
 
