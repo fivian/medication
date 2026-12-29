@@ -115,7 +115,9 @@ as $$
         'id', d.id,
         'medication_id', d.medication_id,
         'dose_date', d.dose_date,
-        'dose_time', d.dose_time
+        'dose_time', d.dose_time,
+        'strength', to_jsonb(d) ->> 'strength',
+        'quantity', to_jsonb(d) ->> 'quantity'
       ))
       from public.doses d
       where d.user_id = l.owner_user_id

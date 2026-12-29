@@ -133,6 +133,8 @@ const elements = {
   doseMedicationName: document.querySelector('#dose-medication-name'),
   doseDate: document.querySelector('#dose-date'),
   doseTime: document.querySelector('#dose-time'),
+  doseStrength: document.querySelector('#dose-strength'),
+  doseQuantity: document.querySelector('#dose-quantity'),
   menu: document.querySelector('#menu'),
   menuButton: document.querySelector('#menu-button'),
   todayButton: document.querySelector('#today-button'),
@@ -307,8 +309,22 @@ const SYNC_TABLES = [
       medicationId: row.medication_id,
       date: row.dose_date,
       time: row.dose_time,
+      strength: normalizeMedicationText(row.strength),
+      quantity: normalizeMedicationText(row.quantity),
       updatedAt: row.updated_at || null
-    })
+    }),
+    addedColumns: [
+      {
+        columns: 'strength, quantity',
+        label: 'Doses with their own strength',
+        script: 'supabase/stopped-medications.sql',
+        toRow: dose => ({
+          strength: normalizeMedicationText(dose.strength),
+          quantity: normalizeMedicationText(dose.quantity)
+        }),
+        isNeeded: dose => Boolean(dose.strength || dose.quantity)
+      }
+    ]
   },
   {
     key: 'wellbeingItems', table: 'wellbeing_items', label: 'wellbeing items', optional: true,
@@ -718,6 +734,30 @@ function dosesForDate(dateKey) {
 
 function medicationName(id) {
   return data.medications.find(medication => medication.id === id)?.name || 'Unknown medication';
+}
+
+// The strength and quantity taken. Each dose keeps its own, so changing a medication's strength
+// doesn't rewrite its history. Doses recorded before this was added have none until the
+// medication changes (see keepStrengthOnPastDoses()), so they use the medication's.
+function doseDetails(dose) {
+  const medication = data.medications.find(item => item.id === dose.medicationId);
+  return {
+    strength: dose.strength || medication?.strength || '',
+    quantity: dose.quantity || medication?.quantity || ''
+  };
+}
+
+// Call before a medication's strength or quantity changes: doses that don't have their own yet
+// are given the old ones.
+function keepStrengthOnPastDoses(before, after) {
+  const changed = ['strength', 'quantity'].filter(field => before[field] && before[field] !== after[field]);
+  if (!changed.length) return;
+  const updatedAt = new Date().toISOString();
+  data.doses = data.doses.map(dose => {
+    const missing = changed.filter(field => !dose[field]);
+    if (dose.medicationId !== before.id || !missing.length) return dose;
+    return { ...dose, ...Object.fromEntries(missing.map(field => [field, before[field]])), updatedAt };
+  });
 }
 
 function latestDose(medicationId) {
@@ -1148,8 +1188,8 @@ function render() {
           description = `${escapeHtml(wellbeingItemName(record.itemId))} <span class="score-badge">${escapeHtml(String(record.score))} / 10</span>${record.note ? `<small>${escapeHtml(record.note)}</small>` : ''}`;
           editAttribute = `data-edit-rating="${record.id}"`;
         } else {
-          const medication = data.medications.find(item => item.id === record.medicationId);
-          const details = medication ? [medication.strength, medication.quantity].filter(Boolean).join(' · ') : '';
+          const { strength, quantity } = doseDetails(record);
+          const details = [strength, quantity].filter(Boolean).join(' · ');
           description = `${escapeHtml(medicationName(record.medicationId))}${details ? `<small>${escapeHtml(details)}</small>` : ''}`;
           editAttribute = `data-edit-dose="${record.id}"`;
         }
@@ -1201,6 +1241,9 @@ function openDoseDialog(medicationId, doseId = '') {
   elements.doseMedicationName.textContent = medicationName(dose?.medicationId || medicationId);
   elements.doseDate.value = dose?.date || localDateKey(selectedDate);
   elements.doseTime.value = dose?.time || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const { strength, quantity } = doseDetails(dose || { medicationId });
+  elements.doseStrength.value = strength;
+  elements.doseQuantity.value = quantity;
   elements.doseForm.dataset.medicationId = dose?.medicationId || medicationId;
   document.querySelector('#delete-dose').hidden = !dose;
   elements.doseDialog.showModal();
@@ -1256,6 +1299,7 @@ elements.medicationForm.addEventListener('submit', event => {
 
   if (id) {
     const index = data.medications.findIndex(item => item.id === id);
+    keepStrengthOnPastDoses(data.medications[index], medication);
     data.medications[index] = medication;
   } else {
     data.medications.push(medication);
@@ -1345,7 +1389,7 @@ elements.medicationList.addEventListener('click', event => {
     if (localDateKey(selectedDate) !== dateKey) return;
     const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    data.doses.push({ id: crypto.randomUUID(), medicationId, date: dateKey, time, updatedAt: now.toISOString() });
+    data.doses.push({ id: crypto.randomUUID(), medicationId, date: dateKey, time, ...doseDetails({ medicationId }), updatedAt: now.toISOString() });
     saveData();
     render();
   }
@@ -1516,6 +1560,8 @@ elements.doseForm.addEventListener('submit', event => {
     medicationId: elements.doseForm.dataset.medicationId,
     date: elements.doseDate.value,
     time: elements.doseTime.value,
+    strength: normalizeMedicationText(elements.doseStrength.value),
+    quantity: normalizeMedicationText(elements.doseQuantity.value),
     updatedAt: new Date().toISOString()
   };
 
@@ -1618,7 +1664,8 @@ document.querySelector('#export-csv').addEventListener('click', () => {
   const entries = [
     ...data.doses.map(dose => {
       const medication = data.medications.find(item => item.id === dose.medicationId);
-      return [dose.date, dose.time, 'Medication', medication?.name || 'Unknown', medication?.strength || '', medication?.quantity || '', '', ''];
+      const { strength, quantity } = doseDetails(dose);
+      return [dose.date, dose.time, 'Medication', medication?.name || 'Unknown', strength, quantity, '', ''];
     }),
     ...data.wellbeingRatings.map(rating =>
       [rating.date, rating.time, 'Wellbeing', wellbeingItemName(rating.itemId), '', '', rating.score, rating.note || ''])

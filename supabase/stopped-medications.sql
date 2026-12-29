@@ -2,7 +2,7 @@
 -- (e.g. "Replaced by Amlodipine"). Also the general notes box in Edit medication.
 --
 -- Run in the Supabase SQL Editor AFTER supabase/view-links.sql. Safe to run again.
--- It only adds three empty columns and updates the view-only link function; no existing
+-- It only adds empty columns and updates the view-only link function; no existing
 -- records are changed, and older versions of the app keep working.
 
 -- 1. stopped_on is empty (null) for a medication you are still taking.
@@ -12,7 +12,12 @@ alter table public.medications add column if not exists stop_note text not null 
 -- General notes about a medication. Private to the owner: left out of view-only links below.
 alter table public.medications add column if not exists notes text not null default '';
 
--- 2. Include the stop date and stop note in view-only links. Same function as in view-links.sql.
+-- The strength and quantity of each dose, so changing a medication keeps its history right.
+-- Empty means the same as the medication's.
+alter table public.doses add column if not exists strength text not null default '';
+alter table public.doses add column if not exists quantity text not null default '';
+
+-- 2. Include the stop date and stop note, and each dose's strength, in view-only links. Same function as in view-links.sql.
 create or replace function public.get_shared_medications(p_token text)
 returns jsonb
 language sql
@@ -41,7 +46,9 @@ as $$
         'id', d.id,
         'medication_id', d.medication_id,
         'dose_date', d.dose_date,
-        'dose_time', d.dose_time
+        'dose_time', d.dose_time,
+        'strength', to_jsonb(d) ->> 'strength',
+        'quantity', to_jsonb(d) ->> 'quantity'
       ))
       from public.doses d
       where d.user_id = l.owner_user_id

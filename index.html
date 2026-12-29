@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#185b4a">
   <title>My Medication</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261229-3">
+  <link rel="stylesheet" href="styles.css?v=20261229-4">
 </head>
 <body>
   <main class="app-shell">
@@ -189,6 +189,14 @@
       <label>Time
         <input id="dose-time" type="time" required>
       </label>
+      <div class="form-grid">
+        <label>Strength taken
+          <input id="dose-strength" type="text" maxlength="40" placeholder="e.g. 500 mg">
+        </label>
+        <label>Quantity taken
+          <input id="dose-quantity" type="text" maxlength="40" placeholder="e.g. 1 tablet">
+        </label>
+      </div>
       <div class="dialog-actions">
         <button class="danger-button" id="delete-dose" type="button">Delete entry</button>
         <button class="primary-button" type="submit">Save</button>
@@ -315,6 +323,6 @@
 
   <input id="restore-file" type="file" accept="application/json,.json" hidden>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=20261229-3"></script>
+  <script src="app.js?v=20261229-4"></script>
 </body>
 </html>

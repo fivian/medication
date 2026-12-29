@@ -37,6 +37,10 @@ When you no longer take something, tap its name and choose **Stop taking**. It m
 
 To sync this between devices, in the Supabase **SQL Editor** run the whole of [supabase/stopped-medications.sql](supabase/stopped-medications.sql). The same script adds the **Notes** box in Edit medication, so run it again if you ran it before notes were added. Until then, stopped medications and ones with notes are kept on the device where you changed them, and a notice says they aren't reaching the cloud. Notes aren't shown on view-only links.
 
+## Changing a strength
+
+When a dose goes up or down, tap the medication's name and change its strength. Doses already in History keep the old strength; new ones use the new strength. To correct a single dose, choose ••• next to it in History. This needs the latest [supabase/stopped-medications.sql](supabase/stopped-medications.sql) to have been run.
+
 ## Wellbeing (one-time Supabase setup)
 
 The **Wellbeing** tab lets you rate things such as lumbar pain from 1 to 10, with the date and time and an optional note. Ratings appear in **History** alongside your doses; use the All / Medication / Wellbeing toggle at the top to choose what's shown.
