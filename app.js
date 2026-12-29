@@ -817,6 +817,18 @@ function doseTimingStatus(medication) {
   };
 }
 
+// Asks before recording a dose that isn't due or available yet (red Administer button).
+// Returns true if it is fine to go ahead.
+function confirmIfTooSoon(medicationId) {
+  const medication = data.medications.find(item => item.id === medicationId);
+  const latest = latestDose(medicationId);
+  if (!medication || !latest) return true;
+  const timing = doseTimingStatus(medication);
+  if (!timing.isTooSoon) return true;
+  const lastTaken = `${whenText(parseDateTime(latest.date, latest.time))} (${timeAgo(latest.date, latest.time).toLowerCase()})`;
+  return confirm(`Are you sure? ${medication.name} is not due yet.\n\nLast taken: ${lastTaken}\n${timing.label}\n\nRecord a dose now anyway?`);
+}
+
 // "14:00", "tomorrow, 14:00" or "18 Dec, 14:00".
 function whenText(availableAt) {
   const time = availableAt.toLocaleTimeString(undefined, {
@@ -1303,6 +1315,7 @@ elements.medicationList.addEventListener('click', event => {
   const recordButton = event.target.closest('[data-record]');
   if (recordButton && !recordButton.disabled) {
     const medicationId = recordButton.dataset.record;
+    if (!confirmIfTooSoon(medicationId)) return;
     const now = new Date();
     const dateKey = localDateKey(now);
     if (localDateKey(selectedDate) !== dateKey) return;
